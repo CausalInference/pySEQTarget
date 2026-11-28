@@ -866,12 +866,23 @@ def test_trial_selection(tmp_path):
     data = load_data("SEQdata")
     store = RecordStore.write(data, "ID", tmp_path)
 
-    # first trial only is the package expansion batch by batch
+    # first trial only is the package expansion batch by batch. Every trial 0
+    # in SEQdata starts untreated, so each initiator's record starts at their
+    # initiation, giving both arms a trial 0
+    start = pl.col("time").filter(pl.col("tx_init") == 1).min().over("ID")
+    first = (
+        data.with_columns(start.fill_null(0).alias("start"))
+        .filter(pl.col("time") >= pl.col("start"))
+        .with_columns(pl.col("time") - pl.col("start"))
+        .drop("start")
+    )
+    (tmp_path / "first").mkdir()
+    first_store = RecordStore.write(first, "ID", tmp_path / "first")
     opts = dict(selection_first_trial=True)
-    s = _fit("ITT", data, **opts)
-    c = condense(_analysis("ITT", data, **opts), store, gold_fraction=0.5)
+    s = _fit("ITT", first, **opts)
+    c = condense(_analysis("ITT", first, **opts), first_store, gold_fraction=0.5)
     ref, fit = s.outcome_model[0]["outcome"], c.fit()
-    # trial terms are all zero here so skip them
+    # skip any term without variation
     real = (ref.bse > 1e-8).to_numpy()
     z = np.abs((fit.params - ref.params) / ref.bse).to_numpy()[real]
     assert z.max() < 0.1

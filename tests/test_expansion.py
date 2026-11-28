@@ -1,4 +1,5 @@
 import polars as pl
+import pytest
 from polars.testing import assert_frame_equal
 
 from pySEQTarget import SEQopts, SEQuential
@@ -183,3 +184,25 @@ def test_verbose_false_no_output(capsys):
     s.bootstrap()
     out = capsys.readouterr().out
     assert out == ""
+
+
+def test_an_arm_with_no_trials_is_an_error_at_fit():
+    # In SEQdata every first eligible trial starts at time 0, untreated
+    s = SEQuential(
+        load_data("SEQdata"),
+        id_col="ID",
+        time_col="time",
+        eligible_col="eligible",
+        treatment_col="tx_init",
+        outcome_col="outcome",
+        time_varying_cols=["N", "L", "P"],
+        fixed_cols=["sex"],
+        method="ITT",
+        parameters=SEQopts(selection_first_trial=True),
+    )
+    s.expand()
+    assert s.DT["tx_init_bas"].unique().to_list() == [0]
+    with pytest.raises(
+        ValueError, match=r"treatment level\(s\) 1 .*selection_first_trial"
+    ):
+        s.fit()

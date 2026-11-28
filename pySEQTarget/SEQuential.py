@@ -14,7 +14,7 @@ from .analysis import (_calculate_hazard, _calculate_survival, _clamp,
                        _create_endoffup, _eof_counts, _eof_estimate,
                        _eof_frame, _eof_summary, _outcome_fit, _pred_risk,
                        _risk_estimates, _slim_model, _subgroup_fit)
-from .error import _data_checker, _param_checker
+from .error import _check_arms, _data_checker, _param_checker
 from .expansion import _binder, _diagnostics, _dynamic, _random_selection
 from .helpers import (Offloader, _bake_model_formulas, _col_string,
                       _format_time, bootstrap_loop)
@@ -363,6 +363,7 @@ class SEQuential:
         # Fix every cr(x, df = N) term's knots from the full data the model is
         # fit on, so each replicate builds the same basis as the main fit.
         if boot_idx is None:
+            _check_arms(self)
             _bake_model_formulas(self)
 
         if self.weighted:
