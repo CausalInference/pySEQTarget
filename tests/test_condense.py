@@ -1141,3 +1141,22 @@ def test_diagnostics_are_the_package_tables(tmp_path, dataset, method, opts):
 def test_condense_with_expand_only_is_an_error():
     with pytest.raises(ValueError, match="expand_only"):
         _analysis("ITT", load_data("SEQdata"), condense=True, expand_only=True)
+
+
+def test_condensed_cumulative_incidence_matches_the_package():
+    # the whole cohort, so the gold subsample has enough competing events
+    data = load_data("SEQdata_LTFU")
+
+    def incidence(condense):
+        s = _analysis(
+            "ITT", data, km_curves=True, compevent_colname="LTFU", condense=condense
+        )
+        s.expand()
+        s.fit()
+        s.survival()
+        return s.km_data.filter(pl.col("estimate") == "incidence").sort(
+            "tx_init", "followup"
+        )
+
+    package, condensed = incidence(False), incidence(True)
+    assert (package["pred"] - condensed["pred"]).abs().max() < 1e-3
