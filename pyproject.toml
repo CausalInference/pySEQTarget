@@ -44,6 +44,8 @@ dependencies = [
     "lifelines",
     "joblib",
     "glum>=3.4.1",
+    # first glum with Python 3.15 wheels
+    "glum>=3.5.0; python_version >= '3.15'",
     "scikit-survival>=0.25.0",
 ]
 
@@ -96,6 +98,14 @@ include = ["pySEQTarget*"]
 
 [tool.setuptools.package-data]
 SEQdata = ["data/*.csv"]
+
+[tool.uv]
+# lifelines caps pandas below 3, and pandas 2 has no Python 3.15 wheels.
+# An override replaces every pandas requirement, so keep lifelines' range below 3.15
+override-dependencies = [
+    "pandas>=3; python_version >= '3.15'",
+    "pandas>=2.1,<3; python_version < '3.15'",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
