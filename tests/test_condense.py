@@ -534,8 +534,7 @@ def estimands(tmp_path_factory):
 
     import pandas as pd
 
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     s = _analysis("ITT", data, bootstrap_nboot=4)
     s.expand()
     s.bootstrap()
@@ -710,8 +709,7 @@ def test_subgroups_match_the_package(tmp_path):
 
     import pandas as pd
 
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     opts = dict(subgroup_colname="sex")
     s = _analysis("ITT", data, bootstrap_nboot=3, **opts)
     s.expand()
@@ -816,8 +814,7 @@ def test_end_of_followup_matches_the_package(tmp_path, method, opts, atol):
 
 
 def test_condense_option_runs_the_pipeline():
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     opts = dict(PRE, km_curves=True)
     full = _fit("censoring", data, **opts)
     full.survival()
@@ -923,8 +920,7 @@ def test_trial_selection(tmp_path):
 def test_three_treatment_levels_match_the_package(tmp_path, opts):
     import pandas as pd
 
-    # equal width IDs avoid the package trial key collision
-    data = _three_levels(load_data("SEQdata")).with_columns(pl.col("ID") + 1000)
+    data = _three_levels(load_data("SEQdata"))
     opts = dict(opts, treatment_level=[0, 1, 2])
     s = _fit("censoring", data, **opts)
     s.survival()
@@ -996,7 +992,7 @@ def test_batches_without_eligible_people_are_skipped(tmp_path, method, opts):
 
 
 def test_ci_settings_changed_after_fit_are_used():
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     s = _analysis("ITT", data, condense=True, bootstrap_nboot=4, km_curves=True)
     s.expand()
     s.bootstrap()
@@ -1071,8 +1067,7 @@ def test_random_selection_standardizes_over_every_trial(tmp_path):
 
     import pandas as pd
 
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     opts = dict(selection_random=True, selection_sample=0.3, km_curves=True)
     s = _analysis("ITT", data, **opts)
     s.expand()
