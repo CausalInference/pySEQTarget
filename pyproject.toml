@@ -54,10 +54,10 @@ output = [
     "tabulate"
 ]
 gpu = [
-    "torch; python_version < '3.15'",
+    "torch",
 ]
 condense = [
-    "torch; python_version < '3.15'",
+    "torch",
 ]
 dev = [
     "pySEQTarget[output,gpu,condense]",
@@ -80,7 +80,7 @@ Repository = "https://github.com/CausalInference/pySEQTarget"
 dev = [
     "black",
     "isort",
-    "torch; python_version < '3.15'",
+    "torch",
     "pytest",
     "myst-parser",
     "piccolo_theme",
