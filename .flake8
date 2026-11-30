@@ -1,0 +1,6 @@
+[flake8]
+# black puts spaces around ':' in slices, e.g. a[i : i + n]
+extend-ignore = E203
+# torch is importorskip'd before the package imports
+per-file-ignores =
+    tests/test_condense.py: E402

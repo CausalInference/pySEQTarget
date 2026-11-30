@@ -918,8 +918,6 @@ def test_trial_selection(tmp_path):
 
 @pytest.mark.parametrize("opts", [PRE, POST])
 def test_three_treatment_levels_match_the_package(tmp_path, opts):
-    import pandas as pd
-
     data = _three_levels(load_data("SEQdata"))
     opts = dict(opts, treatment_level=[0, 1, 2])
     s = _fit("censoring", data, **opts)
