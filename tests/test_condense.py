@@ -1171,3 +1171,14 @@ def test_condensed_cumulative_incidence_matches_the_package():
 
     package, condensed = incidence(False), incidence(True)
     assert (package["pred"] - condensed["pred"]).abs().max() < 1e-3
+
+
+def test_condensed_arm_with_no_trials_is_an_error(tmp_path):
+    # In SEQdata every first eligible trial starts at time 0, untreated
+    data = load_data("SEQdata")
+    store = RecordStore.write(data, "ID", tmp_path)
+    a = _analysis("ITT", data, selection_first_trial=True)
+    with pytest.raises(
+        ValueError, match=r"treatment level\(s\) 1 .*selection_first_trial"
+    ):
+        condense(a, store, people_per_batch=100)

@@ -95,6 +95,8 @@ class _Census:
             outcome_vars = {var for var, _, _ in _tokens(self_.covariates).values()}
 
         self.subgroups = set()
+        self.arms = set()
+        tx_bas = f"{self_.treatment_col}{self_.indicator_baseline}"
         self.last_period = None
         self.levels = {"record": {}, "outcome": {}}
         values = {"record": {}, "outcome": {}}
@@ -109,6 +111,7 @@ class _Census:
                 record_vars,
             )
             _count(values["outcome"], b.DT, outcome_vars)
+            self.arms |= set(b.DT[tx_bas].unique().to_list())
             if self_.subgroup_colname is not None:
                 self.subgroups |= set(b.DT[self_.subgroup_colname].unique().to_list())
             if self_.end_of_fup:

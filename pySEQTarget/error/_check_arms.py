@@ -1,11 +1,15 @@
-def _check_arms(self):
+def _check_arms(self, present=None):
     """
     Raises before fitting if some treatment level starts no trial in the
     expanded data, so the arms cannot be compared (e.g. ``selection_first_trial``
     when every first eligible trial starts on the same treatment).
+
+    :param present: Baseline treatment values seen, default those in ``self.DT``
     """
-    tx_bas = f"{self.treatment_col}{self.indicator_baseline}"
-    present = {str(v) for v in self.DT[tx_bas].unique().to_list()}
+    if present is None:
+        tx_bas = f"{self.treatment_col}{self.indicator_baseline}"
+        present = self.DT[tx_bas].unique().to_list()
+    present = {str(v) for v in present}
     missing = [str(lvl) for lvl in self.treatment_level if str(lvl) not in present]
     if missing:
         msg = (

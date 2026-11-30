@@ -6,6 +6,7 @@ import numpy as np
 import polars as pl
 import scipy.sparse as sp
 
+from ..error._check_arms import _check_arms
 from ._census import _Census
 from ._correct import (Exact, _block_diag, _condensed_side, _correct,
                        _exact_side, _ExactRows, _fit_of)
@@ -675,6 +676,8 @@ def condense(
 
     t = time.perf_counter()
     census = _Census(self, store, people_per_batch)
+    # the package checks the arms at fit(), on the full expansion
+    _check_arms(self, census.arms)
     timings["census"] = time.perf_counter() - t
 
     a = copy.copy(self)
