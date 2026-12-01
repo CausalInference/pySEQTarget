@@ -534,8 +534,7 @@ def estimands(tmp_path_factory):
 
     import pandas as pd
 
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     s = _analysis("ITT", data, bootstrap_nboot=4)
     s.expand()
     s.bootstrap()
@@ -710,8 +709,7 @@ def test_subgroups_match_the_package(tmp_path):
 
     import pandas as pd
 
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     opts = dict(subgroup_colname="sex")
     s = _analysis("ITT", data, bootstrap_nboot=3, **opts)
     s.expand()
@@ -816,8 +814,7 @@ def test_end_of_followup_matches_the_package(tmp_path, method, opts, atol):
 
 
 def test_condense_option_runs_the_pipeline():
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     opts = dict(PRE, km_curves=True)
     full = _fit("censoring", data, **opts)
     full.survival()
@@ -866,12 +863,23 @@ def test_trial_selection(tmp_path):
     data = load_data("SEQdata")
     store = RecordStore.write(data, "ID", tmp_path)
 
-    # first trial only is the package expansion batch by batch
+    # first trial only is the package expansion batch by batch. Every trial 0
+    # in SEQdata starts untreated, so each initiator's record starts at their
+    # initiation, giving both arms a trial 0
+    start = pl.col("time").filter(pl.col("tx_init") == 1).min().over("ID")
+    first = (
+        data.with_columns(start.fill_null(0).alias("start"))
+        .filter(pl.col("time") >= pl.col("start"))
+        .with_columns(pl.col("time") - pl.col("start"))
+        .drop("start")
+    )
+    (tmp_path / "first").mkdir()
+    first_store = RecordStore.write(first, "ID", tmp_path / "first")
     opts = dict(selection_first_trial=True)
-    s = _fit("ITT", data, **opts)
-    c = condense(_analysis("ITT", data, **opts), store, gold_fraction=0.5)
+    s = _fit("ITT", first, **opts)
+    c = condense(_analysis("ITT", first, **opts), first_store, gold_fraction=0.5)
     ref, fit = s.outcome_model[0]["outcome"], c.fit()
-    # trial terms are all zero here so skip them
+    # skip any term without variation
     real = (ref.bse > 1e-8).to_numpy()
     z = np.abs((fit.params - ref.params) / ref.bse).to_numpy()[real]
     assert z.max() < 0.1
@@ -910,10 +918,7 @@ def test_trial_selection(tmp_path):
 
 @pytest.mark.parametrize("opts", [PRE, POST])
 def test_three_treatment_levels_match_the_package(tmp_path, opts):
-    import pandas as pd
-
-    # equal width IDs avoid the package trial key collision
-    data = _three_levels(load_data("SEQdata")).with_columns(pl.col("ID") + 1000)
+    data = _three_levels(load_data("SEQdata"))
     opts = dict(opts, treatment_level=[0, 1, 2])
     s = _fit("censoring", data, **opts)
     s.survival()
@@ -985,7 +990,7 @@ def test_batches_without_eligible_people_are_skipped(tmp_path, method, opts):
 
 
 def test_ci_settings_changed_after_fit_are_used():
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     s = _analysis("ITT", data, condense=True, bootstrap_nboot=4, km_curves=True)
     s.expand()
     s.bootstrap()
@@ -1060,8 +1065,7 @@ def test_random_selection_standardizes_over_every_trial(tmp_path):
 
     import pandas as pd
 
-    # equal width IDs avoid the package trial key collision
-    data = load_data("SEQdata").with_columns(pl.col("ID") + 1000)
+    data = load_data("SEQdata")
     opts = dict(selection_random=True, selection_sample=0.3, km_curves=True)
     s = _analysis("ITT", data, **opts)
     s.expand()
@@ -1141,3 +1145,33 @@ def test_diagnostics_are_the_package_tables(tmp_path, dataset, method, opts):
 def test_condense_with_expand_only_is_an_error():
     with pytest.raises(ValueError, match="expand_only"):
         _analysis("ITT", load_data("SEQdata"), condense=True, expand_only=True)
+
+
+def test_condensed_cumulative_incidence_matches_the_package():
+    # the whole cohort, so the gold subsample has enough competing events
+    data = load_data("SEQdata_LTFU")
+
+    def incidence(condense):
+        s = _analysis(
+            "ITT", data, km_curves=True, compevent_colname="LTFU", condense=condense
+        )
+        s.expand()
+        s.fit()
+        s.survival()
+        return s.km_data.filter(pl.col("estimate") == "incidence").sort(
+            "tx_init", "followup"
+        )
+
+    package, condensed = incidence(False), incidence(True)
+    assert (package["pred"] - condensed["pred"]).abs().max() < 1e-3
+
+
+def test_condensed_arm_with_no_trials_is_an_error(tmp_path):
+    # In SEQdata every first eligible trial starts at time 0, untreated
+    data = load_data("SEQdata")
+    store = RecordStore.write(data, "ID", tmp_path)
+    a = _analysis("ITT", data, selection_first_trial=True)
+    with pytest.raises(
+        ValueError, match=r"treatment level\(s\) 1 .*selection_first_trial"
+    ):
+        condense(a, store, people_per_batch=100)

@@ -269,11 +269,14 @@ def _calculate_risk(self, data, val=None):
                 cce_col = out_col.replace("pred_outcome", "cce")
                 inc_col = out_col.replace("pred_outcome", "inc")
 
+                # An outcome in interval k needs the trial free of both events
+                # through interval k - 1, so the event-free survival is lagged
                 TxDT = TxDT.with_columns(
                     [
                         (1 - pl.col(out_col)).cum_prod().over("TID").alias(surv_col),
                         ((1 - pl.col(out_col)) * (1 - pl.col(ce_col)))
                         .cum_prod()
+                        .shift(1, fill_value=1.0)
                         .over("TID")
                         .alias(cce_col),
                     ]

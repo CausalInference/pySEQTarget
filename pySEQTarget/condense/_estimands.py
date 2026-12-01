@@ -126,7 +126,9 @@ def _curves(c, baseline, names, coefficients):
         acc["surv"] = acc.get("surv", 0) + surv
         if "compevent" in h:
             hc = h["compevent"]
+            # event-free through the previous interval
             cce = np.cumprod((1 - ho) * (1 - hc), axis=1)
+            cce = np.concatenate([np.ones_like(cce[:, :1]), cce[:, :-1]], axis=1)
             inc = np.cumsum(ho * (1 - hc) * cce, axis=1)
             acc["inc"] = acc.get("inc", 0) + np.einsum("i,ifr->fr", w, inc)
         if level == c.analysis.treatment_level[0]:

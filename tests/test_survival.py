@@ -415,3 +415,46 @@ def test_bootstrapped_bounds_are_ordered_and_follow_the_method():
 
     km = _curves(load_data("SEQdata"), bootstrap_nboot=3, seed=42).km_data
     assert (km["LCI"] <= km["UCI"]).all()
+
+
+def _compevent_analysis(data, compevent, **opts):
+    s = SEQuential(
+        data,
+        id_col="ID",
+        time_col="time",
+        eligible_col="eligible",
+        treatment_col="tx_init",
+        outcome_col="outcome",
+        time_varying_cols=["N", "L", "P"],
+        fixed_cols=["sex"],
+        method="ITT",
+        parameters=SEQopts(km_curves=True, compevent_colname=compevent, **opts),
+    )
+    s.expand()
+    s.fit()
+    s.survival()
+    return s.km_data.pivot(
+        on="estimate", index=["followup", "tx_init"], values="pred"
+    ).sort("tx_init", "followup")
+
+
+@pytest.mark.skipif(
+    os.getenv("CI") == "true", reason="Compevent dying in CI environment"
+)
+def test_cumulative_incidence_is_the_risk_without_competing_events():
+    # an outcome in interval k needs the trial event-free through interval
+    # k - 1, so with no competing events the incidence is 1 - survival
+    data = load_data("SEQdata").with_columns(pl.lit(0).alias("ce_zero"))
+    km = _compevent_analysis(data, "ce_zero")
+    assert km["incidence"].null_count() == 0
+    assert (km["incidence"] - km["risk"]).abs().max() < 1e-10
+
+
+@pytest.mark.skipif(
+    os.getenv("CI") == "true", reason="Compevent dying in CI environment"
+)
+def test_cumulative_incidence_values():
+    km = _compevent_analysis(load_data("SEQdata_LTFU"), "LTFU")
+    inc = km.filter(pl.col("followup") == 60)["incidence"].to_list()
+    # SEQTaRget gives the same values
+    assert inc == pytest.approx([0.021180, 0.023400], abs=1e-5)
