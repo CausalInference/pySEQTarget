@@ -1239,3 +1239,28 @@ def test_set_params_changes_the_weight_model_predictions(glm_package):
     expected = 1 / (1 + np.exp(-(X @ values)))
     np.testing.assert_allclose(model.predict(X, transform=False), expected, rtol=1e-8)
 
+
+@pytest.mark.parametrize("value", [0.0, -0.1, 1.5])
+def test_condense_gold_fraction_is_validated(value):
+    with pytest.raises(ValueError, match="condense_gold_fraction"):
+        SEQopts(condense=True, condense_gold_fraction=value)
+
+
+def test_condense_gold_fraction_is_passed_to_condense(monkeypatch):
+    import pySEQTarget.condense as condense_module
+
+    seen = []
+    original = condense_module.condense
+
+    def recording(self, store, **kwargs):
+        seen.append(kwargs.get("gold_fraction"))
+        return original(self, store, **kwargs)
+
+    monkeypatch.setattr(condense_module, "condense", recording)
+    s = _analysis(
+        "ITT", load_data("SEQdata"), condense=True, condense_gold_fraction=0.5
+    )
+    s.expand()
+    s.fit()
+    assert seen == [0.5]
+    assert SEQopts().condense_gold_fraction == 0.1

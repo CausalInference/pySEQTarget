@@ -26,6 +26,10 @@ class SEQopts:
     :param condense: Boolean to fit on a few reweighted rows per ID in place of the
         full expansion, which is then built a batch of IDs at a time (requires torch),
         default ``False``
+    :param condense_gold_fraction: With ``condense=True``, the share of IDs, in (0, 1],
+        expanded exactly for the pilot fits that the condensed rows are matched at
+        (at most 5000 IDs), default ``0.1``. Increase it if the pilot fits are
+        separated, which is more likely with few IDs or events
     :param covariates: Override to specify the outcome patsy formula for outcome model fitting
     :param denominator: Override to specify the patsy formula for denominator weight
         model fitting. A single string fits the same model in every treatment arm.
@@ -138,6 +142,7 @@ class SEQopts:
     cense_eligible_colname: Optional[str] = None
     compevent_colname: Optional[str] = None
     condense: bool = False
+    condense_gold_fraction: float = 0.1
     covariates: Optional[str] = None
     cox_package: Literal["lifelines", "scikit-survival"] = "lifelines"
     denominator: Optional[Union[str, List[str]]] = None
@@ -230,6 +235,10 @@ class SEQopts:
             raise ValueError("bootstrap_CI must be between 0 and 1.")
         if not (0.0 < self.selection_sample <= 1.0):
             raise ValueError("selection_sample must be between 0 (exclusive) and 1.")
+        if not (0.0 < self.condense_gold_fraction <= 1.0):
+            raise ValueError(
+                "condense_gold_fraction must be between 0 (exclusive) and 1."
+            )
         if self.weight_max is not None and self.weight_max <= self.weight_min:
             raise ValueError(
                 f"weight_min ({self.weight_min}) must be less than weight_max ({self.weight_max})."
