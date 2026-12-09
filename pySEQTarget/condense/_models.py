@@ -6,6 +6,19 @@ import pandas as pd
 import patsy
 
 
+def _cast_levels(frame, categories):
+    # categorical columns take the census levels, so every frame codes its
+    # factors (and their reference levels) the same way
+    for col, levels in categories.items():
+        if col not in frame.columns:
+            continue
+        fixed = pd.Categorical(frame[col], categories=levels)
+        if (pd.isna(fixed) & frame[col].notna().to_numpy()).any():
+            raise ValueError(f"'{col}' has levels the census did not see")
+        frame[col] = fixed
+    return frame
+
+
 @dataclass
 class _Model:
     name: str
@@ -64,14 +77,7 @@ class _Block:
         ]
 
     def _cast(self, frame):
-        for col, levels in self.categories.items():
-            if col not in frame.columns:
-                continue
-            fixed = pd.Categorical(frame[col], categories=levels)
-            if (pd.isna(fixed) & frame[col].notna().to_numpy()).any():
-                raise ValueError(f"'{col}' has levels the census did not see")
-            frame[col] = fixed
-        return frame
+        return _cast_levels(frame, self.categories)
 
     @staticmethod
     def _filter(m, frame):
