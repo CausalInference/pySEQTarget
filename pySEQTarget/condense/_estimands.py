@@ -6,6 +6,7 @@ import polars as pl
 from scipy.special import expit
 from scipy.stats import norm
 
+from ..analysis._hazard import _hazard_names, _hazard_table
 from ..analysis._outcome_fit import _cast_categories
 from ..analysis._risk_estimates import _risk_estimates
 from ..expansion._selection import _selection_weight
@@ -247,6 +248,28 @@ def _cox(events, at_risk, values, counts=None, tol=1e-12, max_iter=50):
     return float(beta)
 
 
+def _log_hrs(hist, counts, levels, compevent):
+    """
+    Log hazard ratios from the simulated trials, ``hist`` their weighted
+    totals by arm, status (none, outcome, competing event) and time, ``counts``
+    the arms' outcome counts by time: the Fine-Gray then the cause-specific one
+    with a competing event.
+    """
+
+    def at_risk(h):
+        # at risk at t: every trial whose time is t or later
+        return h.sum(1)[:, ::-1].cumsum(1)[:, ::-1]
+
+    events = hist[:, 1]
+    cause_specific = _cox(events, at_risk(hist), levels, counts)
+    if not compevent:
+        return [cause_specific]
+    # Fine-Gray: a competing event keeps the trial at risk to the end
+    fine_gray = hist[:, :2].copy()
+    fine_gray[:, 0, -1] += hist[:, 2].sum(1)
+    return [_cox(events, at_risk(fine_gray), levels, counts), cause_specific]
+
+
 def _simulate(h, hc, rng):
     any_h = h if hc is None else 1 - (1 - h) * (1 - hc)
     alive = np.cumprod(1 - any_h, axis=1)
@@ -309,21 +332,10 @@ def _hazard_within(c, baseline, names, main, replicates, CI, CI_method, seed, sa
             np.add.at(hist[r, arm], (status, time), w[copies])
             np.add.at(count[r, arm], (status, time), 1)
 
-    log_hr = []
-    for r in range(R):
-        kept = hist[r, :, :2].sum(1)
-        at_risk = kept[:, ::-1].cumsum(1)[:, ::-1]
-        log_hr.append(_cox(hist[r, :, 1], at_risk, levels, count[r, :, 1]))
-    full, boot = log_hr[0], np.array([x for x in log_hr[1:] if np.isfinite(x)])
-    out = {"Hazard ratio": [float(np.exp(full))]}
-    if len(boot) and np.isfinite(full):
-        boot = _rescale_boot(boot, full, sample)
-        if CI_method == "se":
-            z = norm.ppf(1 - (1 - CI) / 2)
-            se = np.std(boot)
-            lo, hi = np.exp(full - z * se), np.exp(full + z * se)
-        else:
-            lo = np.exp(np.quantile(boot, (1 - CI) / 2))
-            hi = np.exp(np.quantile(boot, 1 - (1 - CI) / 2))
-        out |= {"LCI": [float(lo)], "UCI": [float(hi)]}
-    return pl.DataFrame(out)
+    rows = _hazard_names(a)
+    log_hr = np.array(
+        [_log_hrs(hist[r], count[r, :, 1], levels, rows is not None) for r in range(R)]
+    )
+    return _hazard_table(
+        log_hr[0], log_hr[1:] if R > 1 else None, rows, CI, CI_method, sample
+    )

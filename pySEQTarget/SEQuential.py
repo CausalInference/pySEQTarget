@@ -582,7 +582,10 @@ class SEQuential:
 
     def hazard(self) -> None:
         """
-        Uses fit outcome models (outcome, competing event) to estimate hazard ratios
+        Uses fit outcome models (outcome, competing event) to estimate hazard ratios.
+        With a competing event there are two rows, labelled in the ``Model``
+        column: the Fine-Gray (subdistribution) hazard ratio, and the
+        cause-specific one, which treats the competing event as censoring
         """
         start = time.perf_counter()
 

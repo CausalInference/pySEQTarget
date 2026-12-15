@@ -1264,3 +1264,35 @@ def test_condense_gold_fraction_is_passed_to_condense(monkeypatch):
     s.fit()
     assert seen == [0.5]
     assert SEQopts().condense_gold_fraction == 0.1
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_condensed_fine_gray_and_cause_specific_match_survival_finegray(weighted):
+    # the data and R reference values of test_hazard.py's test of the package
+    from pySEQTarget.condense._estimands import _log_hrs
+
+    i = np.arange(60)
+    event, tx = i % 3, (i // 2) % 2
+    followup = np.where(event == 0, 9, (i * 7 % 10) // (1 + tx))
+    w = 0.5 + (i % 5) / 4 if weighted else np.ones(60)
+    hist, counts = np.zeros((2, 3, 10)), np.zeros((2, 10))
+    np.add.at(hist, (tx, event, followup), w)
+    np.add.at(counts, (tx, followup), event == 1)
+    got = _log_hrs(hist, counts, [0, 1], compevent=True)
+    expected = [0.10872011, 0.28326608] if weighted else [0.10442983, 0.27569018]
+    np.testing.assert_allclose(got, expected, atol=1e-6)
+
+
+def test_condensed_competing_event_reports_fine_gray_and_cause_specific():
+    data = load_data("SEQdata_LTFU")
+    s = _analysis(
+        "ITT", data, condense=True, compevent_colname="LTFU", bootstrap_nboot=2
+    )
+    s.expand()
+    s.bootstrap()
+    s.fit()
+    s.hazard()
+    hr = s.hazard_ratio
+    assert hr["Model"].to_list() == ["Fine-Gray", "Cause-specific"]
+    for col in ("Hazard ratio", "LCI", "UCI"):
+        assert hr[col].is_finite().all()
