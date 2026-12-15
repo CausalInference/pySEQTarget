@@ -65,6 +65,12 @@ class SEQopts:
         censored, i.e. excluded from the average
     :param excused: Boolean to allow excused conditions when method is censoring
     :param excused_colnames: Column names (at the same length of treatment_level) specifying excused conditions, default ``[]``
+    :param excused_followup: Follow-up times, one per ``treatment_level`` in the same
+        order; a switch away from ``treatment_level[i]`` is excused from follow-up
+        ``excused_followup[i]`` onwards, e.g. ``[None, 6]`` excuses stopping treatment
+        from 6 periods after starting. ``None`` sets no follow-up excuse for that level.
+        Combines with ``excused_colnames``, needs ``method="censoring"`` and, when
+        weighted, ``weight_preexpansion=False``. Default ``[]``
     :param expand_only: If True, ``SEQuential.expand()`` returns the expanded dataset and skips weighting,
         modelling, and survival steps
     :param glm_package: Backend for fitting logistic (outcome/competing-event)
@@ -159,6 +165,7 @@ class SEQopts:
     end_of_fup_window: float = 0.0
     excused: bool = False
     excused_colnames: List[str] = field(default_factory=lambda: [])
+    excused_followup: List[Optional[float]] = field(default_factory=lambda: [])
     expand_only: bool = False
     glm_package: Literal["statsmodels", "glum", "torch"] = "statsmodels"
     followup_class: bool = False
@@ -262,6 +269,15 @@ class SEQopts:
             )
             if any(not isinstance(t, (int, float)) or t < 0 for t in times):
                 raise ValueError("risk_times values must be non-negative numbers.")
+        if any(
+            t is not None
+            and (isinstance(t, bool) or not isinstance(t, (int, float)))
+            or (t is not None and t < 0)
+            for t in self.excused_followup
+        ):
+            raise ValueError(
+                "excused_followup values must be non-negative follow-up times or None."
+            )
 
         if self.end_of_fup:
             if self.end_of_fup_time is None or not isinstance(

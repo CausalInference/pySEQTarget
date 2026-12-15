@@ -32,13 +32,25 @@ def _param_checker(self):
     if self.followup_max is None:
         self.followup_max = self.data.select(self.time_col).to_series().max()
 
-    if len(self.excused_colnames) == 0 and self.excused:
+    has_excuse_fup = any(t is not None for t in self.excused_followup)
+    if has_excuse_fup:
+        if self.method != "censoring":
+            raise ValueError("excused_followup needs method='censoring'")
+        if self.weighted and self.weight_preexpansion:
+            raise ValueError(
+                "excused_followup needs post-expansion weights "
+                "(weight_preexpansion=False), as follow-up only exists after expansion"
+            )
+        if len(self.excused_followup) > len(self.treatment_level):
+            raise ValueError("excused_followup has more values than treatment_level")
+
+    if len(self.excused_colnames) == 0 and not has_excuse_fup and self.excused:
         self.excused = False
         warnings.warn(
             "Excused column names not provided but excused is set to True. Automatically set excused to False"
         )
 
-    if len(self.excused_colnames) > 0 and not self.excused:
+    if (len(self.excused_colnames) > 0 or has_excuse_fup) and not self.excused:
         self.excused = True
         warnings.warn(
             "Excused column names provided but excused is set to False. Automatically set excused to True"
@@ -177,6 +189,7 @@ def _param_checker(self):
 
     if self.excused:
         _, self.excused_colnames = _pad(self.treatment_level, self.excused_colnames)
+        _, self.excused_followup = _pad(self.treatment_level, self.excused_followup)
     _, self.weight_eligible_colnames = _pad(
         self.treatment_level, self.weight_eligible_colnames
     )

@@ -2,6 +2,7 @@ import numpy as np
 import polars as pl
 
 from ..helpers import _predict_model
+from ..helpers._excused import _excused_cols
 from ..helpers._predict_model import _predict_model_pd, _prep_predict_frame
 
 
@@ -84,7 +85,7 @@ def _weight_predict(self, WDT):
 
         else:
             for i, level in enumerate(self.treatment_level):
-                col = self.excused_colnames[i]
+                col = _excused_cols(self)[i]
                 if col is None:
                     continue
                 denom_model = self._offloader.load_model(self.denominator_model[i])
@@ -119,7 +120,7 @@ def _weight_predict(self, WDT):
                 WDT = WDT.with_columns(pl.lit(1.0).alias("numerator"))
             else:
                 for i, level in enumerate(self.treatment_level):
-                    col = self.excused_colnames[i]
+                    col = _excused_cols(self)[i]
                     if col is None:
                         continue
                     num_model = self._offloader.load_model(self.numerator_model[i])

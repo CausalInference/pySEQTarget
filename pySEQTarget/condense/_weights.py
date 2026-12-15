@@ -6,6 +6,7 @@ import pandas as pd
 import polars as pl
 from scipy.special import expit, softmax
 
+from ..helpers._excused import _excused_cols
 from ..helpers._fix_categories import _cast_fixed_categories
 from ..weighting import _fit_denominator, _fit_LTFU, _fit_numerator, _fit_visit
 from ..weighting._weight_stats import _weight_bounds
@@ -46,7 +47,7 @@ def _weight_models(self, formulas):
 
     def treatment_rows(i, level, numerator=False):
         col = (self.weight_eligible_colnames or [None] * (i + 1))[i]
-        excused = self.excused_colnames[i] if self.excused else None
+        excused = _excused_cols(self)[i] if self.excused else None
 
         def rows(f):
             keep = np.ones(len(f), bool)
@@ -274,7 +275,7 @@ def _record_contributions(self, block, theta, frame):
             modelled = self.treatment_col
             if self.excused:
                 # excused rows and levels without a column carry no weight
-                col = self.excused_colnames[int(part)]
+                col = _excused_cols(self)[int(part)]
                 if col is None:
                     continue
                 excused = frame[col].to_numpy()[pos]

@@ -143,6 +143,22 @@ my_options = SEQopts(
 
 After `fit()`, the `numerator` and `denominator` attributes show the formulas with their knots written out.
 
+## Excusing Stopping Treatment After a Minimum Time on It
+
+Excuses can also depend on time since a trial started. Take the strategies "never start treatment" and "start treatment and stay on it for at least 6 periods". Trials start when treatment starts, so follow-up in a treated trial is time on treatment. `excused_followup=[None, 6]` excuses stopping treatment from follow-up 6 onwards, so only a stop before then is censored; `None` leaves starting treatment in the untreated arm censored as before.
+
+```python
+my_options = SEQopts(
+    km_curves=True,
+    weighted=True,
+    weight_preexpansion=False,  # follow-up only exists after expansion
+    excused_followup=[None, 6], # excuse stopping treatment from follow-up 6 onwards
+    weight_p99=True,
+)
+```
+
+It combines with `excused_colnames`: a switch is then excused if either excuses it.
+
 ## That's it?
 
 Yes! There are very few differences between the code for more straightforward and more difficult analyses using this package. Our hope is that through utilizing almost only the SEQopts to work with your analysis, that this is a streamlined process that is also easy to manipulate.

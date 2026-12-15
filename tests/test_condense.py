@@ -1334,3 +1334,22 @@ def test_multinomial_simulation_draws_each_event_by_its_softmax_hazard():
     expected = _softmax_hazards(p_outcome, p_compevent)
     for event, share in zip((1, 2), expected):
         assert abs((status == event).mean() - share) < 0.005
+
+
+def test_excused_followup_matches_the_package():
+    data = load_data("SEQdata")
+    opts = dict(
+        excused_followup=[None, 6],
+        weighted=True,
+        weight_preexpansion=False,
+        km_curves=True,
+    )
+    s = _fit("censoring", data, **opts)
+    c = _analysis("censoring", data, condense=True, condense_gold_fraction=0.5, **opts)
+    c.expand()
+    c.fit()
+    s.survival()
+    c.survival()
+    keys = ["estimate", "tx_init", "followup"]
+    both = s.km_data.join(c.km_data, on=keys, suffix="_c")
+    assert (both["pred"] - both["pred_c"]).abs().max() < 1e-3

@@ -4,6 +4,7 @@ import statsmodels.formula.api as smf
 
 from ..error._check_separation import _check_separation
 from ..helpers._check_design import _check_design
+from ..helpers._excused import _excused_cols
 from ..helpers._glum_fit import _fit_glum
 
 
@@ -28,8 +29,9 @@ def _get_subset_for_level(
     DT_subset = WDT
 
     # Filter by excused column if applicable
-    if self.excused and self.excused_colnames[level_idx] is not None:
-        DT_subset = DT_subset[DT_subset[self.excused_colnames[level_idx]] == 0]
+    excused = _excused_cols(self)[level_idx] if self.excused else None
+    if excused is not None:
+        DT_subset = DT_subset[DT_subset[excused] == 0]
 
     # Filter by treatment lag condition
     if self.weight_lag_condition:
