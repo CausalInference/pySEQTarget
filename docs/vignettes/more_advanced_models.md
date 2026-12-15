@@ -159,6 +159,73 @@ my_options = SEQopts(
 
 It combines with `excused_colnames`: a switch is then excused if either excuses it.
 
+## Competing Events
+
+A competing event is one which prevents the outcome from occurring, such as death from another cause. Give its column with `compevent_colname`, and `survival()` adds the cumulative incidence of the outcome to `km_data` (rows with `estimate == "incidence"`) alongside the risk and survival. Here we treat `LTFU` in `SEQdata_LTFU` as the competing event.
+
+### Modelling the Competing Event
+
+By default (`compevent_model="binomial"`) the outcome and the competing event each have their own pooled logistic model, fit on the same rows. Setting `compevent_model="multinomial"` instead models the three-level event (neither, outcome, or competing event) with a multinomial pooled logistic model, the discrete-time analogue of the Aalen-Johansen estimator. It is fit as two baseline-category logits, each of the outcome and the competing event against neither, and a row with both events counts as a competing event.
+
+```python
+data = load_data("SEQdata_LTFU")
+my_options = SEQopts(
+    km_curves=True,
+    compevent_colname="LTFU",      # the competing event
+    compevent_model="multinomial", # model both events together
+)
+my_analysis = SEQuential(data,
+                         id_col="ID",
+                         time_col="time",
+                         eligible_col="eligible",
+                         treatment_col="tx_init",
+                         outcome_col="outcome",
+                         time_varying_cols=["N", "L", "P"],
+                         fixed_cols=["sex"],
+                         method="ITT",
+                         parameters=my_options)
+my_analysis.expand()
+my_analysis.fit()
+my_analysis.survival()
+my_analysis.plot()
+```
+
+The choice changes the cumulative incidence and the hazard ratios below; the risk and survival come from the outcome model in both.
+
+### Hazard Ratios with a Competing Event
+
+With a competing event, {py:meth}`~pySEQTarget.SEQuential.hazard` returns two hazard ratios, one per row, named in the `Model` column:
+
+- `Fine-Gray`: the subdistribution hazard ratio, which keeps those with a competing event at risk of the outcome; it compares the cumulative incidence of the outcome between the arms.
+- `Cause-specific`: the hazard ratio of the outcome among those still free of both events, treating the competing event as censoring.
+
+Both are fit to the same simulated data, and when bootstrapping each row gets its own confidence interval.
+
+```python
+my_options = SEQopts(
+    hazard_estimate=True,
+    compevent_colname="LTFU",
+    bootstrap_nboot=20,
+)
+my_analysis = SEQuential(data,
+                         id_col="ID",
+                         time_col="time",
+                         eligible_col="eligible",
+                         treatment_col="tx_init",
+                         outcome_col="outcome",
+                         time_varying_cols=["N", "L", "P"],
+                         fixed_cols=["sex"],
+                         method="ITT",
+                         parameters=my_options)
+my_analysis.expand()
+my_analysis.bootstrap()
+my_analysis.fit()
+my_analysis.hazard()
+my_analysis.hazard_ratio  # columns: Model, Hazard ratio, LCI, UCI
+```
+
+Without a competing event there is a single hazard ratio and no `Model` column.
+
 ## That's it?
 
 Yes! There are very few differences between the code for more straightforward and more difficult analyses using this package. Our hope is that through utilizing almost only the SEQopts to work with your analysis, that this is a streamlined process that is also easy to manipulate.
