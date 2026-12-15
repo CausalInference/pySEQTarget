@@ -42,7 +42,7 @@ def _pilot_fits(
         elif not fits:
             raise ValueError(
                 f"The {name} model is separated or does not fit on the gold "
-                "subsample; increase gold_fraction"
+                "subsample; increase condense_gold_fraction in SEQopts"
             )
     return fits
 

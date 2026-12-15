@@ -171,6 +171,35 @@ def _package_params(self, name):
     return params
 
 
+def _set_params(model, values):
+    # Writes coefficients, ordered as the model's own params, into a fitted
+    # model of any backend so that its predictions use them
+    if hasattr(model, "_results"):
+        # statsmodels
+        shape = np.shape(model._results.params)
+        if len(shape) == 2:
+            # mnlogit holds columns by classes
+            model._results.params = values.reshape(shape[1], shape[0]).T
+        else:
+            model._results.params = values
+    elif hasattr(model, "_glum"):
+        # glum binomial: predict() uses the wrapped glum model, intercept first
+        model.params = pd.Series(values, index=model.params.index)
+        model._glum.intercept_ = float(values[0])
+        model._glum.coef_ = np.asarray(values[1:], dtype=float)
+    elif hasattr(model, "_coef") and hasattr(model, "_intercept"):
+        # torch: params are intercept first, columns by classes
+        m = model._n_classes - 1
+        B = values.reshape(m, -1).T
+        model._intercept = B[0]
+        model._coef = B[1:]
+        model.params = model._build_params()
+    else:
+        raise TypeError(
+            f"Cannot set the coefficients of a {type(model).__name__} weight model"
+        )
+
+
 class _Theta:
     def __init__(self, block):
         self.names = [m.name for m in block.models]
@@ -214,12 +243,7 @@ class _Theta:
             order = [
                 keys.index(_column_key(c)) for c in _package_params(fitted, name).index
             ]
-            shape = np.shape(model._results.params)
-            if len(shape) == 2:
-                # mnlogit holds columns by classes
-                model._results.params = p[order].reshape(shape[1], shape[0]).T
-            else:
-                model._results.params = p[order]
+            _set_params(model, p[order])
             if name.startswith(("numerator_", "denominator_")):
                 kind, i = name.rsplit("_", 1)
                 getattr(fitted, f"{kind}_model")[int(i)] = model

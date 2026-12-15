@@ -15,7 +15,7 @@ from ._estimands import _baseline_rows, _hazard, _replicates, _survival
 from ._fit import _class_names, _newton
 from ._frame import (_bind_weights, _expanded, _outcome_frame, _record_frame,
                      _recorded, _segments)
-from ._models import _Block, _Model
+from ._models import _Block, _cast_levels, _Model
 from ._probes import _pilot_fits, _probes, _whitener
 from ._select import select_atom
 from ._weights import (_attach_sensitivities, _classes, _fit_gold_weights,
@@ -691,7 +691,12 @@ def condense(
     settings = (n_probes, n_submodels, spread, sensitivity_ridge, rng, device)
     record = theta = theta0 = None
     if self.weighted:
-        gold_record = _record_frame(a, gold)
+        # The gold weight models are fit with the census levels so that their
+        # factor coding, and so their reference levels, matches the condensed
+        # design columns their coefficients are mapped onto. Otherwise the gold
+        # frame keeps the order the levels first appear in, and a different
+        # reference level leaves coefficient names with no condensed column.
+        gold_record = _cast_levels(_record_frame(a, gold), census.levels["record"])
         _fit_gold_weights(a, census.formulas, gold_record.copy())
         models = [
             m

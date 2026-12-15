@@ -46,7 +46,9 @@ def _collect_models(self, kind):
 def _condensed_fit(self):
     from .condense import condense
 
-    c = self.condensed = condense(self, self._store)
+    c = self.condensed = condense(
+        self, self._store, gold_fraction=self.condense_gold_fraction
+    )
     self.weight_stats = c.weight_stats
     self.diagnostics = c.diagnostics
     weights = c.fit_weights()

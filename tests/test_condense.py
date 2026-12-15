@@ -24,8 +24,8 @@ from pySEQTarget.condense._probes import _pilot_fits  # noqa: E402
 from pySEQTarget.condense._select import _targets  # noqa: E402
 from pySEQTarget.condense._weights import _aligned  # noqa: E402
 from pySEQTarget.condense._weights import (_attach_sensitivities, _classes,
-                                           _package_params, _Theta,
-                                           _weight_models)
+                                           _package_params, _set_params,
+                                           _Theta, _weight_models)
 from pySEQTarget.data import load_data  # noqa: E402
 
 PRE = dict(weighted=True, weight_preexpansion=True)
@@ -1175,3 +1175,92 @@ def test_condensed_arm_with_no_trials_is_an_error(tmp_path):
         ValueError, match=r"treatment level\(s\) 1 .*selection_first_trial"
     ):
         condense(a, store, people_per_batch=100)
+
+
+@pytest.mark.parametrize("glm_package", ["statsmodels", "glum"])
+@pytest.mark.parametrize("opts", [PRE, POST], ids=["pre", "post"])
+def test_weighted_fit_with_unsorted_factor_levels(opts, glm_package):
+    # A string covariate whose levels first appear in an order other than the
+    # sorted one: the gold weight models must code it with the same reference
+    # level as the condensed design, or their coefficients have no condensed
+    # column to map onto.
+    data = load_data("SEQdata")
+    q1, q2 = data["L"].quantile(1 / 3), data["L"].quantile(2 / 3)
+    data = data.with_columns(
+        pl.when(pl.col("L") < q1)
+        .then(pl.lit("c_low"))
+        .when(pl.col("L") < q2)
+        .then(pl.lit("a_mid"))
+        .otherwise(pl.lit("b_high"))
+        .cast(pl.Categorical)
+        .alias("Lg")
+    )
+    assert data["Lg"][0] == "c_low"
+    s = SEQuential(
+        data,
+        id_col="ID",
+        time_col="time",
+        eligible_col="eligible",
+        treatment_col="tx_init",
+        outcome_col="outcome",
+        time_varying_cols=["N", "Lg", "P"],
+        fixed_cols=["sex"],
+        method="censoring",
+        parameters=SEQopts(
+            condense=True, hazard_estimate=True, glm_package=glm_package, **opts
+        ),
+    )
+    s.expand()
+    s.fit()
+    s.hazard()
+    for kind in ("numerator", "denominator"):
+        for model in getattr(s, f"{kind}_model"):
+            if model is None:
+                continue
+            names = list(s._offloader.load_model(model).params.index)
+            lg = [n for n in names if n.startswith("Lg")]
+            if lg:
+                # sorted levels: a_mid is the reference
+                assert not any("a_mid" in n for n in lg), names
+    assert np.isfinite(s.hazard_ratio["Hazard ratio"][0])
+
+
+@pytest.mark.parametrize("glm_package", ["statsmodels", "glum"])
+def test_set_params_changes_the_weight_model_predictions(glm_package):
+    # condensed coefficients written into a package weight model are the ones
+    # its predictions use, whichever backend fit it
+    s = _fit("censoring", load_data("SEQdata"), glm_package=glm_package, **PRE)
+    model = copy.deepcopy(s._offloader.load_model(s.denominator_model[0]))
+    values = model.params.to_numpy() * 0.5
+    _set_params(model, values)
+    np.testing.assert_allclose(model.params.to_numpy(), values)
+    rng = np.random.default_rng(1)
+    X = np.column_stack([np.ones(50), rng.normal(size=(50, len(values) - 1))])
+    expected = 1 / (1 + np.exp(-(X @ values)))
+    np.testing.assert_allclose(model.predict(X, transform=False), expected, rtol=1e-8)
+
+
+@pytest.mark.parametrize("value", [0.0, -0.1, 1.5])
+def test_condense_gold_fraction_is_validated(value):
+    with pytest.raises(ValueError, match="condense_gold_fraction"):
+        SEQopts(condense=True, condense_gold_fraction=value)
+
+
+def test_condense_gold_fraction_is_passed_to_condense(monkeypatch):
+    import pySEQTarget.condense as condense_module
+
+    seen = []
+    original = condense_module.condense
+
+    def recording(self, store, **kwargs):
+        seen.append(kwargs.get("gold_fraction"))
+        return original(self, store, **kwargs)
+
+    monkeypatch.setattr(condense_module, "condense", recording)
+    s = _analysis(
+        "ITT", load_data("SEQdata"), condense=True, condense_gold_fraction=0.5
+    )
+    s.expand()
+    s.fit()
+    assert seen == [0.5]
+    assert SEQopts().condense_gold_fraction == 0.1
