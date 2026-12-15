@@ -581,7 +581,8 @@ def test_risks_are_the_package_risks_at_the_same_coefficients(estimands):
 
 def test_condensed_risks_and_hazard_ratio_match_the_package(estimands):
     s, c, main, replicates = estimands
-    del c.__dict__["replicates"]
+    # the previous test sets replicates, but may run on another xdist worker
+    c.__dict__.pop("replicates", None)
     risk = c.survival()["km_data"].filter(pl.col("estimate") == "risk")
     ref = s.km_data.filter(pl.col("estimate") == "risk")
     both = ref.join(risk, on=["followup", "tx_init"], suffix="_c")
@@ -1296,3 +1297,40 @@ def test_condensed_competing_event_reports_fine_gray_and_cause_specific():
     assert hr["Model"].to_list() == ["Fine-Gray", "Cause-specific"]
     for col in ("Hazard ratio", "LCI", "UCI"):
         assert hr[col].is_finite().all()
+
+
+def test_multinomial_competing_event_matches_the_package():
+    data = load_data("SEQdata_LTFU")
+    opts = dict(compevent_colname="LTFU", compevent_model="multinomial")
+    s = _fit("ITT", data, km_curves=True, **opts)
+    c = _analysis(
+        "ITT",
+        data,
+        condense=True,
+        condense_gold_fraction=0.5,
+        km_curves=True,
+        **opts,
+    )
+    c.expand()
+    c.fit()
+    for model in ("outcome", "compevent"):
+        ref, fit = s.outcome_model[0][model], c.outcome_model[0][model]
+        assert _z(fit, ref) < 0.1
+    s.survival()
+    c.survival()
+    keys = ["estimate", "tx_init", "followup"]
+    both = s.km_data.join(c.km_data, on=keys, suffix="_c")
+    assert (both["pred"] - both["pred_c"]).abs().max() < 1e-3
+
+
+def test_multinomial_simulation_draws_each_event_by_its_softmax_hazard():
+    from pySEQTarget.analysis._compevent import _softmax_hazards
+    from pySEQTarget.condense._estimands import _simulate
+
+    n, p_outcome, p_compevent = 200_000, 0.2, 0.3
+    h = np.full((n, 1), p_outcome)
+    hc = np.full((n, 1), p_compevent)
+    _, status = _simulate(h, hc, np.random.default_rng(1), multinomial=True)
+    expected = _softmax_hazards(p_outcome, p_compevent)
+    for event, share in zip((1, 2), expected):
+        assert abs((status == event).mean() - share) < 0.005

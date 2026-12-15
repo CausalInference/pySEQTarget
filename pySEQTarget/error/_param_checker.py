@@ -44,6 +44,9 @@ def _param_checker(self):
             "Excused column names provided but excused is set to False. Automatically set excused to True"
         )
 
+    if self.compevent_model != "binomial" and self.compevent_colname is None:
+        warnings.warn("compevent_model has no effect without compevent_colname")
+
     if self.km_curves and self.hazard_estimate:
         raise ValueError("km_curves and hazard cannot both be set to True.")
 

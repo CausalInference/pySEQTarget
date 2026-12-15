@@ -6,6 +6,8 @@ import polars as pl
 from scipy.special import expit
 from scipy.stats import norm
 
+from ..analysis._compevent import (_compevent_hazards, _multinomial,
+                                   _softmax_hazards)
 from ..analysis._hazard import _hazard_names, _hazard_table
 from ..analysis._outcome_fit import _cast_categories
 from ..analysis._risk_estimates import _risk_estimates
@@ -126,11 +128,13 @@ def _curves(c, baseline, names, coefficients):
         surv = np.einsum("i,ifr->fr", w, np.cumprod(1 - ho, axis=1))
         acc["surv"] = acc.get("surv", 0) + surv
         if "compevent" in h:
-            hc = h["compevent"]
+            h_inc, h_free = _compevent_hazards(
+                ho, h["compevent"], _multinomial(c.analysis)
+            )
             # event-free through the previous interval
-            cce = np.cumprod((1 - ho) * (1 - hc), axis=1)
+            cce = np.cumprod(h_free, axis=1)
             cce = np.concatenate([np.ones_like(cce[:, :1]), cce[:, :-1]], axis=1)
-            inc = np.cumsum(ho * (1 - hc) * cce, axis=1)
+            inc = np.cumsum(h_inc * cce, axis=1)
             acc["inc"] = acc.get("inc", 0) + np.einsum("i,ifr->fr", w, inc)
         if level == c.analysis.treatment_level[0]:
             n += w.sum()
@@ -270,8 +274,12 @@ def _log_hrs(hist, counts, levels, compevent):
     return [_cox(events, at_risk(fine_gray), levels, counts), cause_specific]
 
 
-def _simulate(h, hc, rng):
-    any_h = h if hc is None else 1 - (1 - h) * (1 - hc)
+def _simulate(h, hc, rng, multinomial=False):
+    if multinomial:
+        h, hc = _softmax_hazards(h, hc)
+        any_h = h + hc
+    else:
+        any_h = h if hc is None else 1 - (1 - h) * (1 - hc)
     alive = np.cumprod(1 - any_h, axis=1)
     time = (alive >= rng.random((len(h), 1))).sum(1)
     F = h.shape[1]
@@ -311,6 +319,7 @@ def _hazard_within(c, baseline, names, main, replicates, CI, CI_method, seed, sa
     F = a.followup_max + 1
     seed = a.seed if seed is None else seed
     rngs = [np.random.default_rng([seed, r]) for r in range(R)]
+    multinomial = _multinomial(a)
     # replicate arm status time, weighted and counted
     hist = np.zeros((R, len(levels), 3, F))
     count = np.zeros((R, len(levels), 3, F))
@@ -328,7 +337,7 @@ def _hazard_within(c, baseline, names, main, replicates, CI, CI_method, seed, sa
                 continue
             ho = h["outcome"][copies, :, r]
             hc = h["compevent"][copies, :, r] if "compevent" in h else None
-            time, status = _simulate(ho, hc, rngs[r])
+            time, status = _simulate(ho, hc, rngs[r], hc is not None and multinomial)
             np.add.at(hist[r, arm], (status, time), w[copies])
             np.add.at(count[r, arm], (status, time), 1)
 

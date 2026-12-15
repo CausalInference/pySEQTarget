@@ -9,6 +9,7 @@ from lifelines import CoxPHFitter
 from ..expansion._selection import _selection_weight
 from ..helpers._bootstrap import _rescale_boot
 from ..helpers._predict_model import _safe_predict
+from ._compevent import _multinomial, _softmax_hazards
 from ._outcome_fit import _cast_categories
 from ._subgroup_fit import _warn_missing_subgroup
 
@@ -274,15 +275,26 @@ def _hazard_handler(self, data, val, boot_idx, rng):
 
         tmp_pd = _cast_categories(self, tmp.to_pandas())
         outcome_prob = _safe_predict(outcome_model, tmp_pd)
-        outcome_sim = rng.binomial(1, outcome_prob)
-
-        tmp = tmp.with_columns([pl.Series("outcome", outcome_sim)])
+        if ce_model is not None and _multinomial(self):
+            # One draw per row of outcome, competing event or neither
+            ce_prob = _safe_predict(ce_model, tmp_pd)
+            h_outcome, h_ce = _softmax_hazards(outcome_prob, ce_prob)
+            u = rng.random_sample(len(tmp_pd))
+            outcome_sim = (u < h_outcome).astype(int)
+            ce_sim = ((u >= h_outcome) & (u < h_outcome + h_ce)).astype(int)
+            tmp = tmp.with_columns(
+                [pl.Series("outcome", outcome_sim), pl.Series("ce", ce_sim)]
+            )
+        else:
+            outcome_sim = rng.binomial(1, outcome_prob)
+            tmp = tmp.with_columns([pl.Series("outcome", outcome_sim)])
 
         if ce_model is not None:
-            ce_tmp_pd = _cast_categories(self, tmp.to_pandas())
-            ce_prob = _safe_predict(ce_model, ce_tmp_pd)
-            ce_sim = rng.binomial(1, ce_prob)
-            tmp = tmp.with_columns([pl.Series("ce", ce_sim)])
+            if not _multinomial(self):
+                ce_tmp_pd = _cast_categories(self, tmp.to_pandas())
+                ce_prob = _safe_predict(ce_model, ce_tmp_pd)
+                ce_sim = rng.binomial(1, ce_prob)
+                tmp = tmp.with_columns([pl.Series("ce", ce_sim)])
 
             tmp = tmp.with_columns(
                 [

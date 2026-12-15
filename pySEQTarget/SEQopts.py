@@ -23,6 +23,12 @@ class SEQopts:
     :param cense_numerator: Override to specify numerator patsy formula for censoring models
     :param cense_eligible_colname: Column name to identify which rows are eligible for censoring model fitting
     :param compevent_colname: Column name specifying a competing event to the outcome
+    :param compevent_model: How the outcome and competing event are modelled when
+        ``compevent_colname`` is set. ``"binomial"`` (default) fits a pooled logistic
+        model for each event on the same rows; ``"multinomial"`` fits a multinomial
+        pooled logistic model for the three-level event (none, outcome, competing
+        event), the discrete-time analogue of Aalen-Johansen, as two baseline-category
+        logits. A row with both events counts as a competing event
     :param condense: Boolean to fit on a few reweighted rows per ID in place of the
         full expansion, which is then built a batch of IDs at a time (requires torch),
         default ``False``
@@ -141,6 +147,7 @@ class SEQopts:
     cense_numerator: Optional[str] = None
     cense_eligible_colname: Optional[str] = None
     compevent_colname: Optional[str] = None
+    compevent_model: Literal["binomial", "multinomial"] = "binomial"
     condense: bool = False
     condense_gold_fraction: float = 0.1
     covariates: Optional[str] = None
@@ -286,6 +293,8 @@ class SEQopts:
             raise ValueError("cox_package must be 'lifelines' or 'scikit-survival'")
         if self.end_of_fup_type not in ["binary", "continuous"]:
             raise ValueError("end_of_fup_type must be 'binary' or 'continuous'")
+        if self.compevent_model not in ["binomial", "multinomial"]:
+            raise ValueError("compevent_model must be 'binomial' or 'multinomial'")
 
     def _validate_formulas(self):
         # A list where a single formula is expected only fails much further

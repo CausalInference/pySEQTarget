@@ -417,7 +417,7 @@ def test_bootstrapped_bounds_are_ordered_and_follow_the_method():
     assert (km["LCI"] <= km["UCI"]).all()
 
 
-def _compevent_analysis(data, compevent, **opts):
+def _compevent_analysis(data, compevent, method="ITT", **opts):
     s = SEQuential(
         data,
         id_col="ID",
@@ -427,7 +427,7 @@ def _compevent_analysis(data, compevent, **opts):
         outcome_col="outcome",
         time_varying_cols=["N", "L", "P"],
         fixed_cols=["sex"],
-        method="ITT",
+        method=method,
         parameters=SEQopts(km_curves=True, compevent_colname=compevent, **opts),
     )
     s.expand()
@@ -458,3 +458,30 @@ def test_cumulative_incidence_values():
     inc = km.filter(pl.col("followup") == 60)["incidence"].to_list()
     # SEQTaRget gives the same values
     assert inc == pytest.approx([0.021180, 0.023400], abs=1e-5)
+
+
+@pytest.mark.parametrize(
+    "method, incidence, risk",
+    [
+        ("ITT", [0.021273, 0.023505], [0.023849, 0.026265]),
+        ("censoring", [0.003531, 0.009063], [0.003582, 0.009553]),
+    ],
+)
+def test_multinomial_compevent_matches_seqtarget(method, incidence, risk):
+    # SEQTaRget with compevent.model = "multinomial" on the same analysis
+    km = _compevent_analysis(
+        load_data("SEQdata_LTFU"),
+        "LTFU",
+        method,
+        compevent_model="multinomial",
+        weighted=method != "ITT",
+    )
+    at_60 = km.filter(pl.col("followup") == 60)
+    assert at_60["incidence"].to_list() == pytest.approx(incidence, abs=1e-6)
+    assert at_60["risk"].to_list() == pytest.approx(risk, abs=1e-6)
+
+
+def test_multinomial_cumulative_incidence_is_the_risk_without_competing_events():
+    data = load_data("SEQdata").with_columns(pl.lit(0).alias("ce_zero"))
+    km = _compevent_analysis(data, "ce_zero", compevent_model="multinomial")
+    assert (km["incidence"] - km["risk"]).abs().max() < 1e-8

@@ -6,6 +6,7 @@ import numpy as np
 import polars as pl
 import scipy.sparse as sp
 
+from ..analysis._compevent import _event_rows, _multinomial
 from ..error._check_arms import _check_arms
 from ._census import _Census
 from ._correct import (Exact, _block_diag, _condensed_side, _correct,
@@ -773,15 +774,27 @@ def condense(
     roles = [("outcome", self.outcome_col)]
     if self.compevent_colname is not None:
         roles.append(("compevent", self.compevent_colname))
+
+    def rows(col, value=None):
+        # the multinomial model's rows, within a subgroup
+        if value is None and not _multinomial(self):
+            return None
+
+        def keep(f):
+            mask = _event_rows(self, col, f)
+            mask = np.ones(len(f), bool) if mask is None else mask
+            if value is not None:
+                mask &= f[self.subgroup_colname].to_numpy() == value
+            return mask
+
+        return keep
+
     if self.subgroup_colname is None:
-        models = [_Model(role, col, rhs) for role, col in roles]
+        models = [_Model(role, col, rhs, rows(col)) for role, col in roles]
     else:
         # one model per subgroup sharing weights and design
-        def within(value):
-            return lambda f: f[self.subgroup_colname].to_numpy() == value
-
         models = [
-            _Model(_model_name(role, value), col, rhs, within(value))
+            _Model(_model_name(role, value), col, rhs, rows(col, value))
             for value in census.subgroups
             for role, col in roles
         ]

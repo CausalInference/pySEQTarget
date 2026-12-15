@@ -7,6 +7,7 @@ from ..helpers._bootstrap import _rescale_boot
 from ..helpers._fix_categories import (_fix_categories_for_predict,
                                        _model_design_info)
 from ..helpers._predict_model import _safe_predict
+from ._compevent import _compevent_hazards, _multinomial
 from ._outcome_fit import _cast_categories
 from ._subgroup_fit import _warn_missing_subgroup
 
@@ -268,25 +269,22 @@ def _calculate_risk(self, data, val=None):
                 surv_col = out_col.replace("pred_outcome", "surv")
                 cce_col = out_col.replace("pred_outcome", "cce")
                 inc_col = out_col.replace("pred_outcome", "inc")
+                h_inc, h_free = _compevent_hazards(
+                    pl.col(out_col), pl.col(ce_col), _multinomial(self)
+                )
 
                 # An outcome in interval k needs the trial free of both events
                 # through interval k - 1, so the event-free survival is lagged
                 TxDT = TxDT.with_columns(
                     [
                         (1 - pl.col(out_col)).cum_prod().over("TID").alias(surv_col),
-                        ((1 - pl.col(out_col)) * (1 - pl.col(ce_col)))
-                        .cum_prod()
+                        h_free.cum_prod()
                         .shift(1, fill_value=1.0)
                         .over("TID")
                         .alias(cce_col),
                     ]
                 ).with_columns(
-                    [
-                        (pl.col(out_col) * (1 - pl.col(ce_col)) * pl.col(cce_col))
-                        .cum_sum()
-                        .over("TID")
-                        .alias(inc_col)
-                    ]
+                    [(h_inc * pl.col(cce_col)).cum_sum().over("TID").alias(inc_col)]
                 )
 
             surv_names = [n.replace("pred_outcome", "surv") for n in outcome_names]

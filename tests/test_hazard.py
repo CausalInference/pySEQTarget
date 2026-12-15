@@ -219,3 +219,15 @@ def test_fine_gray_equals_cause_specific_without_competing_events():
     hr = _compevent_hazard(data, "ce_zero")
     fine_gray, cause_specific = hr["Hazard ratio"].to_list()
     assert abs(fine_gray - cause_specific) < 1e-10
+
+
+def test_multinomial_competing_event_hazard_ratios():
+    hr = _compevent_hazard(
+        load_data("SEQdata_LTFU"),
+        "LTFU",
+        compevent_model="multinomial",
+        bootstrap_nboot=2,
+    )
+    assert hr["Model"].to_list() == ["Fine-Gray", "Cause-specific"]
+    for col in ("Hazard ratio", "LCI", "UCI"):
+        assert hr[col].is_finite().all()
