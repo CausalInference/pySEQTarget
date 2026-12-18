@@ -25,8 +25,9 @@ from .plot import _survival_plot
 from .SEQopts import SEQopts
 from .SEQoutput import SEQoutput
 from .weighting import (_fit_denominator, _fit_LTFU, _fit_numerator,
-                        _fit_visit, _offload_weights, _weight_bind,
-                        _weight_predict, _weight_setup, _weight_stats)
+                        _fit_visit, _offload_weights, _treatment_frame,
+                        _weight_bind, _weight_predict, _weight_setup,
+                        _weight_stats)
 
 # Default seed used when the user supplies none, so an unseeded run is
 # deterministic across processes (matching SEQTaRget's capture of .Random.seed).
@@ -398,12 +399,7 @@ class SEQuential:
 
                 _fit_LTFU(self, WDT_pd)
                 _fit_visit(self, WDT_pd)
-                # A subject's first row has no previous treatment (tx_lag is a fill)
-                tx_WDT_pd = (
-                    WDT_pd[WDT_pd.groupby(self.id_col).cumcount() > 0]
-                    if self.weight_preexpansion
-                    else WDT_pd
-                )
+                tx_WDT_pd = _treatment_frame(self, WDT_pd)
                 _fit_numerator(self, tx_WDT_pd)
                 _fit_denominator(self, tx_WDT_pd)
 

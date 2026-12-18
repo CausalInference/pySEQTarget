@@ -78,11 +78,11 @@ def test_excused_followup_combines_with_excused_colnames():
         (dict(), [0.152999, 0.660773, 0.217913, 0.884319]),
         (
             dict(excused_colnames=[None, None]),
-            [0.151109, 0.632493, 0.217798, 0.884536],
+            [0.148896, 0.556299, 0.217980, 0.884243],
         ),
         (
             dict(excused_colnames=[None, "excusedOne"]),
-            [0.155392, 0.678385, 0.216326, 0.878367],
+            [0.148674, 0.552735, 0.216610, 0.878075],
         ),
     ],
 )

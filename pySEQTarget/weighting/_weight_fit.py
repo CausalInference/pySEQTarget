@@ -4,7 +4,7 @@ import statsmodels.formula.api as smf
 
 from ..error._check_separation import _check_separation
 from ..helpers._check_design import _check_design
-from ..helpers._excused import _excused_cols
+from ..helpers._excused import _before_excuse, _excused_cols
 from ..helpers._glum_fit import _fit_glum
 
 
@@ -17,6 +17,14 @@ def _formula_rhs_for_level(spec, level_idx):
     if isinstance(spec, (list, tuple)):
         return spec[level_idx]
     return spec
+
+
+def _treatment_frame(self, WDT):
+    """Rows of the weight frame the numerator and denominator models are fit on."""
+    if self.weight_preexpansion:
+        # A subject's first row has no previous treatment (tx_lag is a fill)
+        return WDT[WDT.groupby(self.id_col).cumcount() > 0]
+    return WDT[_before_excuse(self, WDT)]
 
 
 def _get_subset_for_level(

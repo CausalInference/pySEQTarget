@@ -6,9 +6,10 @@ import pandas as pd
 import polars as pl
 from scipy.special import expit, softmax
 
-from ..helpers._excused import _excused_cols
+from ..helpers._excused import _before_excuse, _excused_cols
 from ..helpers._fix_categories import _cast_fixed_categories
-from ..weighting import _fit_denominator, _fit_LTFU, _fit_numerator, _fit_visit
+from ..weighting import (_fit_denominator, _fit_LTFU, _fit_numerator,
+                         _fit_visit, _treatment_frame)
 from ..weighting._weight_stats import _weight_bounds
 from ._fit import _class_names
 from ._frame import _WEIGHT_MODELS
@@ -53,6 +54,8 @@ def _weight_models(self, formulas):
             keep = np.ones(len(f), bool)
             if self.weight_preexpansion:
                 keep = f.groupby(id_col, sort=False).cumcount().to_numpy() > 0
+            # rows after an excused switch are not of the censoring
+            keep &= _before_excuse(self, f)
             if excused is not None:
                 keep &= f[excused].to_numpy() == 0
             if self.weight_lag_condition:
@@ -127,9 +130,7 @@ def _fit_gold_weights(self, formulas, frame):
     WDT_pd = _cast_fixed_categories(f.fixed_cols, frame)
     _fit_LTFU(f, WDT_pd)
     _fit_visit(f, WDT_pd)
-    tx_WDT_pd = WDT_pd
-    if f.weight_preexpansion:
-        tx_WDT_pd = WDT_pd[WDT_pd.groupby(f.id_col).cumcount() > 0]
+    tx_WDT_pd = _treatment_frame(f, WDT_pd)
     _fit_numerator(f, tx_WDT_pd)
     _fit_denominator(f, tx_WDT_pd)
     for name in _WEIGHT_MODELS:
