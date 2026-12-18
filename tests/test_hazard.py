@@ -152,3 +152,82 @@ def test_dose_response_hazard_call_rejected():
     s.fit()
     with pytest.raises(NotImplementedError, match="dose-response"):
         s.hazard()
+
+
+def _compevent_hazard(data, compevent, **opts):
+    s = SEQuential(
+        data,
+        id_col="ID",
+        time_col="time",
+        eligible_col="eligible",
+        treatment_col="tx_init",
+        outcome_col="outcome",
+        time_varying_cols=["N", "L", "P"],
+        fixed_cols=["sex"],
+        method="ITT",
+        parameters=SEQopts(
+            hazard_estimate=True, compevent_colname=compevent, seed=1, **opts
+        ),
+    )
+    s.expand()
+    if opts.get("bootstrap_nboot"):
+        s.bootstrap()
+    s.fit()
+    s.hazard()
+    return s.hazard_ratio
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_fine_gray_and_cause_specific_match_survival_finegray(weighted):
+    # Reference values from R: survival::finegray() then agreg.fit(), and
+    # coxph.fit() with the competing event as censoring, on the same data
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from pySEQTarget.analysis._hazard import _log_hrs
+
+    i = np.arange(60)
+    event, tx = i % 3, (i // 2) % 2
+    sim = pd.DataFrame(
+        {
+            "followup": np.where(event == 0, 9, (i * 7 % 10) // (1 + tx)),
+            "event": event,
+            "tx": tx,
+            "w": 0.5 + (i % 5) / 4,
+        }
+    )
+    self = SimpleNamespace(cox_package="lifelines", followup_max=9)
+    got = _log_hrs(self, sim, "tx", "w" if weighted else None, compevent=True)
+    expected = [0.10872011, 0.28326608] if weighted else [0.10442983, 0.27569018]
+    np.testing.assert_allclose(got, expected, atol=1e-6)
+
+
+def test_competing_event_reports_fine_gray_and_cause_specific():
+    hr = _compevent_hazard(load_data("SEQdata_LTFU"), "LTFU", bootstrap_nboot=2)
+    assert hr["Model"].to_list() == ["Fine-Gray", "Cause-specific"]
+    for col in ("Hazard ratio", "LCI", "UCI"):
+        assert hr[col].is_finite().all()
+    assert (hr["LCI"] < hr["Hazard ratio"]).all()
+    assert (hr["Hazard ratio"] < hr["UCI"]).all()
+
+
+def test_fine_gray_equals_cause_specific_without_competing_events():
+    import polars as pl
+
+    data = load_data("SEQdata").with_columns(pl.lit(0).alias("ce_zero"))
+    hr = _compevent_hazard(data, "ce_zero")
+    fine_gray, cause_specific = hr["Hazard ratio"].to_list()
+    assert abs(fine_gray - cause_specific) < 1e-10
+
+
+def test_multinomial_competing_event_hazard_ratios():
+    hr = _compevent_hazard(
+        load_data("SEQdata_LTFU"),
+        "LTFU",
+        compevent_model="multinomial",
+        bootstrap_nboot=2,
+    )
+    assert hr["Model"].to_list() == ["Fine-Gray", "Cause-specific"]
+    for col in ("Hazard ratio", "LCI", "UCI"):
+        assert hr[col].is_finite().all()

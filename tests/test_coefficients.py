@@ -225,17 +225,18 @@ def test_PostE_censoring_excused_coefs():
     s.expand()
     s.fit()
     matrix = s.outcome_model[0]["outcome"].summary2().tables[1]["Coef."].to_list()
+    # SEQTaRget, with rows after an excused switch left out of the weight models
     expected = [
-        -8.311960526025656,
-        0.1820521596172769,
-        0.03422386974709779,
-        -0.00013723383158569053,
-        0.06646241563319619,
-        0.0004999277868749847,
-        0.15032828057125242,
-        0.0012618850925656703,
-        0.0028819214525432277,
-        0.3590674018732999,
+        -8.41953425848177,
+        0.18955280364407,
+        0.0349187851096826,
+        -0.000135511369293933,
+        0.0682176400796841,
+        0.000491012022676729,
+        0.152926017897595,
+        0.00161412632543568,
+        0.00142430656377024,
+        0.368182738409136,
     ]
     assert matrix == approx(expected, rel=1e-3)
 
@@ -413,3 +414,43 @@ def test_ITT_visit():
         1.3870473474960576,
     ]
     assert matrix == approx(expected, rel=1e-3)
+
+
+def test_PostE_multinomial_censoring_excused_coefs():
+    s = SEQuential(
+        load_data("SEQdata_multitreatment"),
+        id_col="ID",
+        time_col="time",
+        eligible_col="eligible",
+        treatment_col="tx_init",
+        outcome_col="outcome",
+        time_varying_cols=["N", "L", "P"],
+        fixed_cols=["sex"],
+        method="censoring",
+        parameters=SEQopts(
+            treatment_level=[0, 1],
+            weighted=True,
+            weight_preexpansion=False,
+            excused=True,
+            excused_colnames=["excusedZero", "excusedOne"],
+        ),
+    )
+    s.expand()
+    s.fit()
+    coef = s.outcome_model[0]["outcome"].params
+    # SEQTaRget, with rows after an excused switch left out of the weight
+    # models. sex is separated, so only its sum with the intercept is fixed.
+    expected = {
+        "tx_init_bas[T.1]": -3.0703146477895,
+        "followup": 0.246221119561714,
+        "followup_sq": -0.016357496576872,
+        "trial": 0.831553677079443,
+        "trial_sq": -0.0197946538073209,
+        "N_bas": -0.0216071548870538,
+        "L_bas": 0.20461580002412,
+        "P_bas": -2.50855880515895,
+    }
+    assert coef[list(expected)].to_list() == approx(list(expected.values()), rel=1e-3)
+    assert coef["Intercept"] + coef["sex"] == approx(
+        -16.0474145432402 + 17.4121379497436, rel=1e-3
+    )

@@ -9,6 +9,7 @@ from lifelines import CoxPHFitter
 from ..expansion._selection import _selection_weight
 from ..helpers._bootstrap import _rescale_boot
 from ..helpers._predict_model import _safe_predict
+from ._compevent import _multinomial, _softmax_hazards
 from ._outcome_fit import _cast_categories
 from ._subgroup_fit import _warn_missing_subgroup
 
@@ -34,10 +35,13 @@ def _calculate_hazard_single(self, data, val=None):
     if self.seed is not None:
         self._rng = np.random.RandomState(self.seed)
     full_log_hr = _hazard_handler(self, data, val, 0, self._rng)
+    names = _hazard_names(self)
+    if full_log_hr is None or np.isnan(full_log_hr).all():
+        k = 1 if names is None else len(names)
+        boot = np.empty((0, k)) if self.bootstrap_nboot > 0 else None
+        return _create_hazard_output(np.full(k, np.nan), boot, val, self)
 
-    if full_log_hr is None or np.isnan(full_log_hr):
-        return _create_hazard_output(None, None, None, val, self)
-
+    boot_log_hrs = None
     if self.bootstrap_nboot > 0:
         # outcome_model[model_pos + 1] was fit on _boot_samples[sample_idx];
         # skipped replicates make this mapping non-identity, so iterate it
@@ -56,29 +60,48 @@ def _calculate_hazard_single(self, data, val=None):
             boot_log_hrs = []
             for model_pos, sample_idx in enumerate(boot_sample_idx):
                 boot_log_hr = _one_boot_log_hr(self, data, val, model_pos, sample_idx)
-                if boot_log_hr is not None and not np.isnan(boot_log_hr):
+                if boot_log_hr is not None:
                     boot_log_hrs.append(boot_log_hr)
+        boot_log_hrs = np.reshape(boot_log_hrs, (-1, len(full_log_hr)))
 
-        if len(boot_log_hrs) == 0:
-            return _create_hazard_output(np.exp(full_log_hr), None, None, val, self)
-        boot_log_hrs = _rescale_boot(
-            np.asarray(boot_log_hrs), full_log_hr, self.bootstrap_sample
-        )
+    return _create_hazard_output(full_log_hr, boot_log_hrs, val, self)
 
-        if self.bootstrap_CI_method == "se":
-            from scipy.stats import norm
 
-            z = norm.ppf(1 - (1 - self.bootstrap_CI) / 2)
-            se = np.std(boot_log_hrs)
-            lci = np.exp(full_log_hr - z * se)
-            uci = np.exp(full_log_hr + z * se)
-        else:
-            lci = np.exp(np.quantile(boot_log_hrs, (1 - self.bootstrap_CI) / 2))
-            uci = np.exp(np.quantile(boot_log_hrs, 1 - (1 - self.bootstrap_CI) / 2))
-    else:
-        lci, uci = None, None
+def _hazard_names(self):
+    """Row labels of the hazard ratio table: with a competing event, the
+    Fine-Gray (subdistribution) and cause-specific hazard ratios."""
+    if self.compevent_colname is None:
+        return None
+    return ["Fine-Gray", "Cause-specific"]
 
-    return _create_hazard_output(np.exp(full_log_hr), lci, uci, val, self)
+
+def _hazard_table(full, boot, names, CI, CI_method, sample):
+    """
+    Hazard ratio table from the full-data log hazard ratios ``full`` and the
+    bootstrap ones ``boot`` (one row per replicate, None without a bootstrap).
+    Each column of ``boot`` gives its own interval, skipping failed replicates.
+    """
+    full = np.asarray(full, float)
+    out = {} if names is None else {"Model": names}
+    out["Hazard ratio"] = np.exp(full)
+    if boot is not None:
+        lo, hi = np.full(len(full), np.nan), np.full(len(full), np.nan)
+        for j, est in enumerate(full):
+            b = boot[:, j][np.isfinite(boot[:, j])]
+            if len(b) == 0 or not np.isfinite(est):
+                continue
+            b = _rescale_boot(b, est, sample)
+            if CI_method == "se":
+                from scipy.stats import norm
+
+                z = norm.ppf(1 - (1 - CI) / 2)
+                se = np.std(b)
+                lo[j], hi[j] = np.exp(est - z * se), np.exp(est + z * se)
+            else:
+                lo[j] = np.exp(np.quantile(b, (1 - CI) / 2))
+                hi[j] = np.exp(np.quantile(b, 1 - (1 - CI) / 2))
+        out |= {"LCI": lo, "UCI": hi}
+    return pl.DataFrame(out)
 
 
 def _truncate_to_first_event(tmp, id_col, event_col):
@@ -167,7 +190,7 @@ def _parallel_boot_log_hrs(self, data, val, boot_sample_idx):
     The analysis frame is handed to each worker process once (via the offloader
     ref + pool initializer), and a slimmed copy of ``self`` carries the fitted
     models. Results are gathered in submission order, matching the serial loop;
-    NaN/None replicates are dropped the same way.
+    failed (None) replicates are dropped the same way.
     """
     data_ref = self._offloader.save_dataframe(data, f"_haz_DT_{val}")
 
@@ -191,7 +214,7 @@ def _parallel_boot_log_hrs(self, data, val, boot_sample_idx):
         ]
         for future in futures:
             result = future.result()
-            if result is not None and not np.isnan(result):
+            if result is not None:
                 boot_log_hrs.append(result)
 
     return boot_log_hrs
@@ -252,15 +275,26 @@ def _hazard_handler(self, data, val, boot_idx, rng):
 
         tmp_pd = _cast_categories(self, tmp.to_pandas())
         outcome_prob = _safe_predict(outcome_model, tmp_pd)
-        outcome_sim = rng.binomial(1, outcome_prob)
-
-        tmp = tmp.with_columns([pl.Series("outcome", outcome_sim)])
+        if ce_model is not None and _multinomial(self):
+            # One draw per row of outcome, competing event or neither
+            ce_prob = _safe_predict(ce_model, tmp_pd)
+            h_outcome, h_ce = _softmax_hazards(outcome_prob, ce_prob)
+            u = rng.random_sample(len(tmp_pd))
+            outcome_sim = (u < h_outcome).astype(int)
+            ce_sim = ((u >= h_outcome) & (u < h_outcome + h_ce)).astype(int)
+            tmp = tmp.with_columns(
+                [pl.Series("outcome", outcome_sim), pl.Series("ce", ce_sim)]
+            )
+        else:
+            outcome_sim = rng.binomial(1, outcome_prob)
+            tmp = tmp.with_columns([pl.Series("outcome", outcome_sim)])
 
         if ce_model is not None:
-            ce_tmp_pd = _cast_categories(self, tmp.to_pandas())
-            ce_prob = _safe_predict(ce_model, ce_tmp_pd)
-            ce_sim = rng.binomial(1, ce_prob)
-            tmp = tmp.with_columns([pl.Series("ce", ce_sim)])
+            if not _multinomial(self):
+                ce_tmp_pd = _cast_categories(self, tmp.to_pandas())
+                ce_prob = _safe_predict(ce_model, ce_tmp_pd)
+                ce_sim = rng.binomial(1, ce_prob)
+                tmp = tmp.with_columns([pl.Series("ce", ce_sim)])
 
             tmp = tmp.with_columns(
                 [
@@ -299,16 +333,32 @@ def _hazard_handler(self, data, val, boot_idx, rng):
     try:
         # COXPHFITTER CURRENTLY HAS DEPRECATED datetime.datetime.utcnow()
         warnings.filterwarnings("ignore", message=".*datetime.datetime.utcnow.*")
-        if ce_model is not None:
-            cox_data = sim_data_pd[sim_data_pd["event"].isin([0, 1])].copy()
-            cox_data["event_binary"] = (cox_data["event"] == 1).astype(int)
-            return _cox_log_hr(
-                self, cox_data, "followup", "event_binary", tx_bas, weights_col
-            )
-        return _cox_log_hr(self, sim_data_pd, "followup", "event", tx_bas, weights_col)
+        return _log_hrs(self, sim_data_pd, tx_bas, weights_col, ce_model is not None)
     except Exception as e:
         print(f"Cox model fitting failed: {e}")
         return None
+
+
+def _log_hrs(self, sim_pd, tx_bas, weights_col, compevent):
+    """
+    Log hazard ratios from the simulated trials (``followup`` the event or end
+    time, ``event`` 0, 1 or 2 for none, outcome or competing event): the
+    Fine-Gray then the cause-specific one with a competing event.
+    """
+    sim_pd = sim_pd.assign(event_binary=(sim_pd["event"] == 1).astype(int))
+    cause_specific = _cox_log_hr(
+        self, sim_pd, "followup", "event_binary", tx_bas, weights_col
+    )
+    if not compevent:
+        return np.array([cause_specific])
+    # With no censoring before the end of follow-up, Fine-Gray keeps a trial
+    # with a competing event at risk to the end, as survival::finegray() does
+    fine_gray_pd = sim_pd.copy()
+    fine_gray_pd.loc[fine_gray_pd["event"] == 2, "followup"] = self.followup_max
+    fine_gray = _cox_log_hr(
+        self, fine_gray_pd, "followup", "event_binary", tx_bas, weights_col
+    )
+    return np.array([fine_gray, cause_specific])
 
 
 def _cox_log_hr(
@@ -352,20 +402,15 @@ def _cox_log_hr(
     return cph.params_.values[0]
 
 
-def _create_hazard_output(hr, lci, uci, val, self):
-    if lci is not None and uci is not None:
-        output = pl.DataFrame(
-            {
-                "Hazard ratio": [hr if hr is not None else float("nan")],
-                "LCI": [lci],
-                "UCI": [uci],
-            }
-        )
-    else:
-        output = pl.DataFrame(
-            {"Hazard ratio": [hr if hr is not None else float("nan")]}
-        )
-
+def _create_hazard_output(full_log_hr, boot_log_hrs, val, self):
+    output = _hazard_table(
+        full_log_hr,
+        boot_log_hrs,
+        _hazard_names(self),
+        self.bootstrap_CI,
+        self.bootstrap_CI_method,
+        self.bootstrap_sample,
+    )
     if val is not None:
         output = output.with_columns(pl.lit(val).alias(self.subgroup_colname))
 

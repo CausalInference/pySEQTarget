@@ -2,6 +2,7 @@ import numpy as np
 import polars as pl
 
 from ..helpers import _predict_model
+from ..helpers._excused import _excused_cols
 from ..helpers._predict_model import _predict_model_pd, _prep_predict_frame
 
 
@@ -84,11 +85,16 @@ def _weight_predict(self, WDT):
 
         else:
             for i, level in enumerate(self.treatment_level):
-                col = self.excused_colnames[i]
-                if col is None:
-                    continue
+                # Rows where no excuse is active. An arm without an excuse is
+                # still censored at every switch, so all its rows are weighted
+                col = _excused_cols(self)[i]
+                excuse_off = pl.lit(True) if col is None else pl.col(col) != 1
                 denom_model = self._offloader.load_model(self.denominator_model[i])
-                denom_mask = ((WDT["tx_lag"] == level) & (WDT[col] != 1)).to_numpy()
+                denom_mask = (
+                    WDT.select((pl.col("tx_lag") == level) & excuse_off)
+                    .to_series()
+                    .to_numpy()
+                )
                 if denom_model is None or denom_mask.sum() == 0:
                     continue
                 subset = WDT.filter(pl.Series(denom_mask))
@@ -119,13 +125,14 @@ def _weight_predict(self, WDT):
                 WDT = WDT.with_columns(pl.lit(1.0).alias("numerator"))
             else:
                 for i, level in enumerate(self.treatment_level):
-                    col = self.excused_colnames[i]
-                    if col is None:
-                        continue
+                    col = _excused_cols(self)[i]
+                    excuse_off = pl.lit(True) if col is None else pl.col(col) == 0
                     num_model = self._offloader.load_model(self.numerator_model[i])
                     num_mask = (
-                        (WDT[self.treatment_col] == level) & (WDT[col] == 0)
-                    ).to_numpy()
+                        WDT.select((pl.col(self.treatment_col) == level) & excuse_off)
+                        .to_series()
+                        .to_numpy()
+                    )
                     if num_model is None or num_mask.sum() == 0:
                         continue
                     subset = WDT.filter(pl.Series(num_mask))

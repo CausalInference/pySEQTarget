@@ -271,6 +271,11 @@ def _with_theta(s, theta, layout):
         ("SEQdata_LTFU", "ITT", dict(POST, cense_colname="LTFU")),
         ("SEQdata_LTFU", "censoring", dict(POST, cense_colname="LTFU")),
         ("SEQdata", "censoring", POST_EXCUSED),
+        (
+            "SEQdata",
+            "censoring",
+            dict(POST_EXCUSED, excused_colnames=[None, "excusedOne"]),
+        ),
         ("SEQdata_LTFU", "censoring", dict(POST_EXCUSED, cense_colname="LTFU")),
         ("three", "censoring", dict(PRE, treatment_level=[0, 1, 2])),
         ("three", "censoring", dict(POST, treatment_level=[0, 1, 2])),
@@ -581,7 +586,8 @@ def test_risks_are_the_package_risks_at_the_same_coefficients(estimands):
 
 def test_condensed_risks_and_hazard_ratio_match_the_package(estimands):
     s, c, main, replicates = estimands
-    del c.__dict__["replicates"]
+    # the previous test sets replicates, but may run on another xdist worker
+    c.__dict__.pop("replicates", None)
     risk = c.survival()["km_data"].filter(pl.col("estimate") == "risk")
     ref = s.km_data.filter(pl.col("estimate") == "risk")
     both = ref.join(risk, on=["followup", "tx_init"], suffix="_c")
@@ -667,6 +673,12 @@ def test_excused_switches_match_the_package(tmp_path):
     [
         ("SEQdata", "censoring", POST),
         ("SEQdata", "censoring", POST_EXCUSED),
+        # an arm with no excuse is weighted on every row
+        (
+            "SEQdata",
+            "censoring",
+            dict(POST_EXCUSED, excused_colnames=[None, "excusedOne"]),
+        ),
         ("SEQdata_LTFU", "ITT", dict(POST, cense_colname="LTFU")),
     ],
 )
@@ -1264,3 +1276,91 @@ def test_condense_gold_fraction_is_passed_to_condense(monkeypatch):
     s.fit()
     assert seen == [0.5]
     assert SEQopts().condense_gold_fraction == 0.1
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_condensed_fine_gray_and_cause_specific_match_survival_finegray(weighted):
+    # the data and R reference values of test_hazard.py's test of the package
+    from pySEQTarget.condense._estimands import _log_hrs
+
+    i = np.arange(60)
+    event, tx = i % 3, (i // 2) % 2
+    followup = np.where(event == 0, 9, (i * 7 % 10) // (1 + tx))
+    w = 0.5 + (i % 5) / 4 if weighted else np.ones(60)
+    hist, counts = np.zeros((2, 3, 10)), np.zeros((2, 10))
+    np.add.at(hist, (tx, event, followup), w)
+    np.add.at(counts, (tx, followup), event == 1)
+    got = _log_hrs(hist, counts, [0, 1], compevent=True)
+    expected = [0.10872011, 0.28326608] if weighted else [0.10442983, 0.27569018]
+    np.testing.assert_allclose(got, expected, atol=1e-6)
+
+
+def test_condensed_competing_event_reports_fine_gray_and_cause_specific():
+    data = load_data("SEQdata_LTFU")
+    s = _analysis(
+        "ITT", data, condense=True, compevent_colname="LTFU", bootstrap_nboot=2
+    )
+    s.expand()
+    s.bootstrap()
+    s.fit()
+    s.hazard()
+    hr = s.hazard_ratio
+    assert hr["Model"].to_list() == ["Fine-Gray", "Cause-specific"]
+    for col in ("Hazard ratio", "LCI", "UCI"):
+        assert hr[col].is_finite().all()
+
+
+def test_multinomial_competing_event_matches_the_package():
+    data = load_data("SEQdata_LTFU")
+    opts = dict(compevent_colname="LTFU", compevent_model="multinomial")
+    s = _fit("ITT", data, km_curves=True, **opts)
+    c = _analysis(
+        "ITT",
+        data,
+        condense=True,
+        condense_gold_fraction=0.5,
+        km_curves=True,
+        **opts,
+    )
+    c.expand()
+    c.fit()
+    for model in ("outcome", "compevent"):
+        ref, fit = s.outcome_model[0][model], c.outcome_model[0][model]
+        assert _z(fit, ref) < 0.1
+    s.survival()
+    c.survival()
+    keys = ["estimate", "tx_init", "followup"]
+    both = s.km_data.join(c.km_data, on=keys, suffix="_c")
+    assert (both["pred"] - both["pred_c"]).abs().max() < 1e-3
+
+
+def test_multinomial_simulation_draws_each_event_by_its_softmax_hazard():
+    from pySEQTarget.analysis._compevent import _softmax_hazards
+    from pySEQTarget.condense._estimands import _simulate
+
+    n, p_outcome, p_compevent = 200_000, 0.2, 0.3
+    h = np.full((n, 1), p_outcome)
+    hc = np.full((n, 1), p_compevent)
+    _, status = _simulate(h, hc, np.random.default_rng(1), multinomial=True)
+    expected = _softmax_hazards(p_outcome, p_compevent)
+    for event, share in zip((1, 2), expected):
+        assert abs((status == event).mean() - share) < 0.005
+
+
+def test_excused_followup_matches_the_package():
+    data = load_data("SEQdata")
+    opts = dict(
+        excused_followup=[None, 6],
+        weighted=True,
+        weight_preexpansion=False,
+        km_curves=True,
+    )
+    s = _fit("censoring", data, **opts)
+    c = _analysis("censoring", data, condense=True, condense_gold_fraction=0.5, **opts)
+    c.expand()
+    c.fit()
+    s.survival()
+    c.survival()
+    keys = ["estimate", "tx_init", "followup"]
+    both = s.km_data.join(c.km_data, on=keys, suffix="_c")
+    assert (both["pred"] - both["pred_c"]).abs().max() < 1e-3

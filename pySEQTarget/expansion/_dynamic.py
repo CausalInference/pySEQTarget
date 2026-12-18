@@ -1,5 +1,25 @@
 import polars as pl
 
+from ..helpers._excused import _excused_cols, _excused_followup_col
+
+
+def _followup_excuses(self):
+    """
+    Columns excusing a switch away from a level from its ``excused_followup``
+    on, or wherever the level's ``excused_colnames`` column excuses it.
+    """
+    out = []
+    for i, level in enumerate(self.treatment_level):
+        fup = self.excused_followup[i] if i < len(self.excused_followup) else None
+        if fup is None:
+            continue
+        excuse = pl.col("followup") >= fup
+        col = self.excused_colnames[i]
+        if col is not None:
+            excuse = excuse | (pl.col(col) == 1).fill_null(False)
+        out.append(excuse.cast(pl.Int8).alias(_excused_followup_col(level)))
+    return out
+
 
 def _dynamic(self):
     """
@@ -29,9 +49,9 @@ def _dynamic(self):
         )
         is_excused = pl.lit(False)
         if self.excused:
+            DT = DT.with_columns(_followup_excuses(self))
             conditions = []
-            for i, val in enumerate(self.treatment_level):
-                colname = self.excused_colnames[i]
+            for val, colname in zip(self.treatment_level, _excused_cols(self)):
                 if colname is not None:
                     # Column i excuses a switch away from level i, as in the weight models
                     conditions.append(
