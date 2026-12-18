@@ -274,11 +274,12 @@ def _record_contributions(self, block, theta, frame):
             on = tx_lag[pos] == level
             modelled = self.treatment_col
             if self.excused:
-                # excused rows and levels without a column carry no weight
+                # excused rows carry no weight; a level without an excuse is
+                # weighted on every row
                 col = _excused_cols(self)[int(part)]
-                if col is None:
-                    continue
-                excused = frame[col].to_numpy()[pos]
+                excused = (
+                    np.zeros(len(pos)) if col is None else frame[col].to_numpy()[pos]
+                )
                 on &= excused != 1
                 if not self.weight_preexpansion:
                     # post expansion excused models are of the switch

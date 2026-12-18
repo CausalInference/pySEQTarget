@@ -271,6 +271,11 @@ def _with_theta(s, theta, layout):
         ("SEQdata_LTFU", "ITT", dict(POST, cense_colname="LTFU")),
         ("SEQdata_LTFU", "censoring", dict(POST, cense_colname="LTFU")),
         ("SEQdata", "censoring", POST_EXCUSED),
+        (
+            "SEQdata",
+            "censoring",
+            dict(POST_EXCUSED, excused_colnames=[None, "excusedOne"]),
+        ),
         ("SEQdata_LTFU", "censoring", dict(POST_EXCUSED, cense_colname="LTFU")),
         ("three", "censoring", dict(PRE, treatment_level=[0, 1, 2])),
         ("three", "censoring", dict(POST, treatment_level=[0, 1, 2])),
@@ -668,6 +673,12 @@ def test_excused_switches_match_the_package(tmp_path):
     [
         ("SEQdata", "censoring", POST),
         ("SEQdata", "censoring", POST_EXCUSED),
+        # an arm with no excuse is weighted on every row
+        (
+            "SEQdata",
+            "censoring",
+            dict(POST_EXCUSED, excused_colnames=[None, "excusedOne"]),
+        ),
         ("SEQdata_LTFU", "ITT", dict(POST, cense_colname="LTFU")),
     ],
 )
