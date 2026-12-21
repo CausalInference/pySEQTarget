@@ -94,7 +94,9 @@ class SEQopts:
         supported for post-expansion weights (``weight_preexpansion=False``).
     :param offload: Boolean to offload intermediate model data to disk
     :param offload_dir: Directory to offload intermediate model data
-    :param parallel: Boolean to run model fitting in parallel
+    :param parallel: Boolean to run bootstrap replicates in parallel. Worker processes are
+        started with ``spawn`` on every platform, so in a script the code that runs the
+        analysis must be under ``if __name__ == "__main__":`` (not needed in Jupyter or the REPL)
     :param plot_colors: List of colors for KM plots, if applicable, default ``["#F8766D", "#00BFC4", "#555555"]``
     :param plot_labels: List of length treat_level to specify treatment labeling, default ``[]``
     :param plot_title: Plot title
