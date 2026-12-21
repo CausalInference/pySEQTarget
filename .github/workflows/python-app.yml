@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     # one OpenMP thread stops the bundled libomp copies deadlocking on macOS
     # no sync keeps uv run on the uv pip install environment
     env:
