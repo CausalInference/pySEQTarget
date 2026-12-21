@@ -1,5 +1,6 @@
 import copy
 import math
+import multiprocessing
 import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -10,6 +11,10 @@ import polars as pl
 from tqdm import tqdm
 
 from ._format_time import _format_time
+
+# Forked workers can inherit a lock held by one of Polars' threads and hang, as
+# fork is the default on Linux before Python 3.14, so always start them fresh
+_SPAWN = multiprocessing.get_context("spawn")
 
 # Side-effect attributes set by the main fit that bootstrap replicates overwrite
 # when they run in-process (the serial path: each replicate calls the fit body
@@ -193,6 +198,7 @@ def bootstrap_loop(method):
 
                 with ProcessPoolExecutor(
                     max_workers=ncores,
+                    mp_context=_SPAWN,
                     initializer=_fit_pool_init,
                     initargs=(self, original_DT_ref, method_name, seed, args, kwargs),
                 ) as executor:

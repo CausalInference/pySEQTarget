@@ -7,7 +7,7 @@ import polars as pl
 from lifelines import CoxPHFitter
 
 from ..expansion._selection import _selection_weight
-from ..helpers._bootstrap import _rescale_boot
+from ..helpers._bootstrap import _SPAWN, _rescale_boot
 from ..helpers._predict_model import _safe_predict
 from ._compevent import _multinomial, _softmax_hazards
 from ._outcome_fit import _cast_categories
@@ -205,6 +205,7 @@ def _parallel_boot_log_hrs(self, data, val, boot_sample_idx):
     boot_log_hrs = []
     with ProcessPoolExecutor(
         max_workers=self.ncores,
+        mp_context=_SPAWN,
         initializer=_hazard_pool_init,
         initargs=(slim, data_ref),
     ) as executor:
