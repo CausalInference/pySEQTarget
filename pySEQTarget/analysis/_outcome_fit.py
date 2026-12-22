@@ -11,6 +11,7 @@ from ..helpers._check_design import _check_design
 from ..helpers._fix_categories import _cast_fixed_categories
 from ..helpers._spline import _bake_spline_knots
 from ..weighting._weight_stats import _weight_bounds
+from ._compevent import _event_rows
 
 
 def _followup_spline_term(df):
@@ -103,6 +104,9 @@ def _outcome_fit(
 
     if self.method == "censoring":
         df = df.filter(pl.col("switch") != 1)
+    rows = _event_rows(self, outcome, df)
+    if rows is not None:
+        df = df.filter(pl.Series(rows))
 
     df_pd = _cast_categories(self, df.to_pandas())
 

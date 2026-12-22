@@ -23,6 +23,12 @@ class SEQopts:
     :param cense_numerator: Override to specify numerator patsy formula for censoring models
     :param cense_eligible_colname: Column name to identify which rows are eligible for censoring model fitting
     :param compevent_colname: Column name specifying a competing event to the outcome
+    :param compevent_model: How the outcome and competing event are modelled when
+        ``compevent_colname`` is set. ``"binomial"`` (default) fits a pooled logistic
+        model for each event on the same rows; ``"multinomial"`` fits a multinomial
+        pooled logistic model for the three-level event (none, outcome, competing
+        event), the discrete-time analogue of Aalen-Johansen, as two baseline-category
+        logits. A row with both events counts as a competing event
     :param condense: Boolean to fit on a few reweighted rows per ID in place of the
         full expansion, which is then built a batch of IDs at a time (requires torch),
         default ``False``
@@ -59,6 +65,12 @@ class SEQopts:
         censored, i.e. excluded from the average
     :param excused: Boolean to allow excused conditions when method is censoring
     :param excused_colnames: Column names (at the same length of treatment_level) specifying excused conditions, default ``[]``
+    :param excused_followup: Follow-up times, one per ``treatment_level`` in the same
+        order; a switch away from ``treatment_level[i]`` is excused from follow-up
+        ``excused_followup[i]`` onwards, e.g. ``[None, 6]`` excuses stopping treatment
+        from 6 periods after starting. ``None`` sets no follow-up excuse for that level.
+        Combines with ``excused_colnames``, needs ``method="censoring"`` and, when
+        weighted, ``weight_preexpansion=False``. Default ``[]``
     :param expand_only: If True, ``SEQuential.expand()`` returns the expanded dataset and skips weighting,
         modelling, and survival steps
     :param glm_package: Backend for fitting logistic (outcome/competing-event)
@@ -82,7 +94,9 @@ class SEQopts:
         supported for post-expansion weights (``weight_preexpansion=False``).
     :param offload: Boolean to offload intermediate model data to disk
     :param offload_dir: Directory to offload intermediate model data
-    :param parallel: Boolean to run model fitting in parallel
+    :param parallel: Boolean to run bootstrap replicates in parallel. Worker processes are
+        started with ``spawn`` on every platform, so in a script the code that runs the
+        analysis must be under ``if __name__ == "__main__":`` (not needed in Jupyter or the REPL)
     :param plot_colors: List of colors for KM plots, if applicable, default ``["#F8766D", "#00BFC4", "#555555"]``
     :param plot_labels: List of length treat_level to specify treatment labeling, default ``[]``
     :param plot_title: Plot title
@@ -141,6 +155,7 @@ class SEQopts:
     cense_numerator: Optional[str] = None
     cense_eligible_colname: Optional[str] = None
     compevent_colname: Optional[str] = None
+    compevent_model: Literal["binomial", "multinomial"] = "binomial"
     condense: bool = False
     condense_gold_fraction: float = 0.1
     covariates: Optional[str] = None
@@ -152,6 +167,7 @@ class SEQopts:
     end_of_fup_window: float = 0.0
     excused: bool = False
     excused_colnames: List[str] = field(default_factory=lambda: [])
+    excused_followup: List[Optional[float]] = field(default_factory=lambda: [])
     expand_only: bool = False
     glm_package: Literal["statsmodels", "glum", "torch"] = "statsmodels"
     followup_class: bool = False
@@ -255,6 +271,15 @@ class SEQopts:
             )
             if any(not isinstance(t, (int, float)) or t < 0 for t in times):
                 raise ValueError("risk_times values must be non-negative numbers.")
+        if any(
+            t is not None
+            and (isinstance(t, bool) or not isinstance(t, (int, float)))
+            or (t is not None and t < 0)
+            for t in self.excused_followup
+        ):
+            raise ValueError(
+                "excused_followup values must be non-negative follow-up times or None."
+            )
 
         if self.end_of_fup:
             if self.end_of_fup_time is None or not isinstance(
@@ -286,6 +311,8 @@ class SEQopts:
             raise ValueError("cox_package must be 'lifelines' or 'scikit-survival'")
         if self.end_of_fup_type not in ["binary", "continuous"]:
             raise ValueError("end_of_fup_type must be 'binary' or 'continuous'")
+        if self.compevent_model not in ["binomial", "multinomial"]:
+            raise ValueError("compevent_model must be 'binomial' or 'multinomial'")
 
     def _validate_formulas(self):
         # A list where a single formula is expected only fails much further

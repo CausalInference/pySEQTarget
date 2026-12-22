@@ -33,7 +33,8 @@ class SEQoutput:
     :type compevent_models: List[ResultsWrapper], Dict[Any, List[ResultsWrapper]] or None
     :param weight_statistics: Weight statistics once returned back to the expanded dataset
     :type weight_statistics: dict or None
-    :param hazard: Hazard ratio if applicable
+    :param hazard: Hazard ratio if applicable; with a competing event, the
+        Fine-Gray and cause-specific hazard ratios
     :type hazard: pl.DataFrame or None
     :param km_data: Dataframe of risk, survival, and incidence data if applicable at all followups
     :type km_data: pl.DataFrame or None

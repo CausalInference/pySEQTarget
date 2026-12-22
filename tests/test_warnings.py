@@ -62,3 +62,13 @@ def test_no_warning_when_not_weighted():
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         _build(weighted=False, numerator="sex", denominator="sex")
+
+
+def test_compevent_model_is_validated():
+    with pytest.raises(ValueError, match="compevent_model"):
+        SEQopts(compevent_model="poisson")
+
+
+def test_warns_when_compevent_model_has_no_competing_event():
+    with pytest.warns(UserWarning, match="compevent_model has no effect"):
+        _build(method="ITT", compevent_model="multinomial")
