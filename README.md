@@ -59,3 +59,6 @@ There are several key assumptions in this package -
 1. User provided `time_col` begins at 0 per unique `id_col`, we also assume this column contains only integers and continues by 1 for every time step, e.g. (0, 1, 2, 3, 4, ...) is allowed and (0, 1, 2, 2.5, ...) or (0, 1, 4, 5) are not
     1. Provided `time_col` entries may be out of order at intake as a sort is enforced at expansion.
 2. `eligible_col` and elements of `excused_colnames` are once 1, only 1 (with respect to `time_col`) flag variables.
+
+## Funding
+Tom Palmer received funding from the National Institute for Health and Care Research (NIHR) Better Methods, Better Research programme (NIHR510725). The views expressed are those of the authors and not necessarily those of the NIHR or the Department of Health and Social Care.
